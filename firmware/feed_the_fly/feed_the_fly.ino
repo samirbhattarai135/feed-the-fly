@@ -9,6 +9,9 @@
 #include "trace_mode.h"
 #include "ui_task.h"
 
+// Trace and benchmark call fly_engine_step() from the loop task, which needs about 6 KB of stack.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
     setCpuFrequencyMhz(240);
     Serial.setRxBufferSize(4096);
