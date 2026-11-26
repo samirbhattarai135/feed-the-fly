@@ -101,20 +101,27 @@ Step t, in this order (it mirrors Brian2's schedule: groups, thresholds, synapse
 2. **Threshold.** Neuron i spikes when `r[i] == 0 and v[i] > V_TH`. The spike list for step t
    is in ascending index order.
 3. **Synapses.**
-   a. Deliver ring slot `t mod D`, which holds the spikes from step t - D. For each neuron j, sum
-      in int64 `count * W_SYN` over every connection from a neuron in that slot to j, then set
-      `g[j] = sat32(g[j] + sum)`. The order of terms inside the sum does not matter. Delivery to
-      refractory neurons still happens.
+   a. Deliver ring slot `t mod D`, which holds the spikes from step t - D. For each neuron j
+      **with `r[j] == 0`** (as step 1 left it), sum in int64 `count * W_SYN` over every connection
+      from a neuron in that slot to j, then set `g[j] = sat32(g[j] + sum)`. The order of terms
+      inside the sum does not matter. **Deliveries to a neuron with `r[j] > 0` are discarded.**
+      Brian2 does the same: `g` is declared `(unless refractory)`, which makes every write to it,
+      including `on_pre`, conditional on `not_refractory` (brian2/groups/neurongroup.py,
+      `set_conditional_write`). Checked against Brian2 2.11 in a small deterministic network:
+      spike lists are identical.
    b. Input. Take each input neuron k in order: draw, and on an event set
       `v[k] = sat32(v[k] + W_POI)`.
    c. Overwrite ring slot `t mod D` with this step's spike list.
 4. **Reset.** For each neuron that spiked at step t: `v = 0`, `g = 0`, `r = R[i]`.
 5. `t += 1`.
 
-Result: with R = 22, a neuron that spikes at step s is frozen for steps s+1 to s+21 and can
-integrate and spike again from step s+22. This matches Brian2's
-`timestep(t - lastspike) >= timestep(refractory)`. A spike at step s reaches its targets at step
-s+18.
+Result: with R = 22, a neuron that spikes at step s is frozen for steps s+1 to s+21 and integrates
+again from step s+22. It starts that step at v = g = 0, so its earliest next spike is step s+23
+(about 435 Hz at most). This matches Brian2's `timestep(t - lastspike) >= timestep(refractory)`;
+R = 21 and R = 23 both disagree with Brian2. A spike at step s reaches its targets at step s+18.
+
+`sat32` must never actually clip in a valid run, because Brian2 never saturates. The golden model
+counts clipping events, and tests require that count to be zero.
 
 A rate change set between steps takes effect on the next step's draws.
 
@@ -122,6 +129,18 @@ A rate change set between steps takes effect on the next step's draws.
 
 `pipeline/codegen.py` writes `engine/src/fly_connectome.h` (macros and `extern` declarations) and
 `engine/src/fly_connectome.c` (data). No other file defines these values.
+
+Taste levels (`fly_level_hz`), computed by `pipeline/baseline.py` from the Brian2 sugar
+dose-response (0 to 200 Hz in steps of 10, bitter 0, 30 seeded trials):
+- level 0 is 0;
+- level 1 is the smallest tested rate whose mean MN9 rate is above 0;
+- levels 2 to 4 are evenly spaced from level 1 to 200, rounded to the nearest 10 Hz.
+
+Bitter uses the same levels.
+
+Subcircuit rule (`pipeline/extract.py`): the union of neurons that spike at least once in golden
+runs of the **full** brain over a listed set of build seeds. The runs cover the 5x5 level grid
+plus level-switching scripts. The 42 input neurons are always included.
 
 Neuron index order: sugar GRNs 0-20 (in `SUGAR_GRN_IDS` order), bitter GRNs 21-41 (in
 `BITTER_GRN_IDS` order), then every other neuron in the subcircuit in ascending FlyWire ID order.
@@ -175,7 +194,14 @@ An event applies before step t. Rates are 0 until the first event.
 1. Golden and engine (host build): traces identical for every script in `tests/scripts/`.
 2. Golden and engine (on the ESP32, through serial): traces identical.
 3. Golden and Brian2: for each cell of the 5x5 sugar x bitter level grid, over 30 trials each, the
-   mean MN9 rate must differ by no more than 2 combined standard errors. Active-set Jaccard is
-   reported too. Every value is written to `results/`, whether it passes or fails.
-4. Subcircuit membership: the golden model run on the **full** 127k-neuron brain, on the grid and
-   on level-switching scripts, has zero spikes outside the subcircuit.
+   difference in mean MN9 rate is expressed in combined standard errors, `|d| / sqrt(se1^2 + se2^2)`.
+   If both SEs are 0, the means must be equal. Seeds are fixed before the run and never re-rolled.
+   The pass threshold is 2 SE per cell; at that threshold a perfect model is expected to fail
+   about 1 of 25 cells by chance, and the report says so. Active-set Jaccard is reported too.
+   Every value is written to `results/`, whether it passes or fails.
+4. Subcircuit membership: the subcircuit is built from the build seeds (section 5), then the
+   full-brain golden model is run on **held-out** seeds. On those seeds:
+   - report the number of spikes per simulated second in neurons outside the subcircuit, with zero
+     as the target;
+   - check that subcircuit neurons spike identically in the full-brain run and in the subcircuit
+     run for as long as no outside neuron has spiked.
