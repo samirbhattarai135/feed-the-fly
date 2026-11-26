@@ -5,6 +5,9 @@
 #include "fly_engine.h"
 #include "fly_math.h"
 
+/* 32x32 -> 64 multiply; lets GCC on Xtensa emit mull/mulsh instead of a __muldi3 call. */
+static inline int64_t mul32(int32_t a, int32_t b) { return (int64_t)a * (int64_t)b; }
+
 void fly_engine_init(fly_engine *e, uint32_t seed) {
     memset(e, 0, sizeof *e);
     for (uint32_t k = 0; k < FLY_N_INPUTS; k++) e->rng[k] = fly_input_seed(seed, k);
@@ -23,9 +26,9 @@ uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
     for (uint16_t i = 0; i < FLY_N_NEURONS; i++) {
         if (e->refractory_left[i] > 0) e->refractory_left[i]--;
         if (e->refractory_left[i] != 0) continue;
-        const int64_t v = e->v[i], g = e->g[i];
-        e->v[i] = fly_sat32(fly_rshift30(v * FLY_A_M + g * FLY_C_VG));
-        e->g[i] = fly_sat32(fly_rshift30(g * FLY_A_S));
+        const int32_t v = e->v[i], g = e->g[i];
+        e->v[i] = fly_sat32(fly_rshift30(mul32(v, FLY_A_M) + mul32(g, FLY_C_VG)));
+        e->g[i] = fly_sat32(fly_rshift30(mul32(g, FLY_A_S)));
         if (e->v[i] > FLY_V_TH) fired[n_fired++] = i;
     }
 
@@ -36,7 +39,7 @@ uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
         for (uint16_t s = 0; s < e->ring_len[slot]; s++) {
             const uint16_t pre = e->ring[slot][s];
             for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++)
-                sum[fly_col[c]] += (int64_t)fly_count[c] * FLY_W_SYN;
+                sum[fly_col[c]] += mul32(fly_count[c], FLY_W_SYN);
         }
         for (uint16_t j = 0; j < FLY_N_NEURONS; j++)
             if (sum[j]) e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
