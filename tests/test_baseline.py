@@ -1,0 +1,29 @@
+import unittest
+
+from pipeline import baseline
+
+
+class BaselineTest(unittest.TestCase):
+    def test_same_seed_is_deterministic(self):
+        first = baseline.run_one(200, 0, seed=7, t_run_ms=50)
+        second = baseline.run_one(200, 0, seed=7, t_run_ms=50)
+        self.assertEqual(first, second)
+        self.assertGreater(len(first), 0)
+
+    def test_silent_without_input(self):
+        self.assertEqual(baseline.run_one(0, 0, seed=7, t_run_ms=50), {})
+
+    def test_taste_levels_rule(self):
+        dose = {hz: {"mn9_hz_mean": 0.0 if hz < 40 else 1.0} for hz in baseline.DOSE_RATES}
+        self.assertEqual(baseline.taste_levels(dose), [0, 40, 90, 150, 200])
+
+    def test_seeds_are_disjoint(self):
+        dose = {baseline.dose_seed(hz, t) for hz in baseline.DOSE_RATES for t in range(30)}
+        grid = {baseline.grid_seed(s, b, t) for s in range(5) for b in range(5) for t in range(30)}
+        self.assertEqual(len(dose), 21 * 30)
+        self.assertEqual(len(grid), 25 * 30)
+        self.assertFalse(dose & grid)
+
+
+if __name__ == "__main__":
+    unittest.main()

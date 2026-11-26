@@ -58,16 +58,39 @@ def mn9_index():
     return int(cn.load_neuron_ids().get_loc(cn.MN9_ID))
 
 
-def _run_all(tasks, label):
-    """tasks: list of (sugar_hz, bitter_hz, seed). Returns counts per task, in order."""
+def _trial_path(stage, sugar_hz, bitter_hz, trial):
+    return RAW / stage / f"s{sugar_hz}_b{bitter_hz}_t{trial}.json"
+
+
+def run_and_save(stage, sugar_hz, bitter_hz, trial, seed):
+    """Run one trial unless its file exists; the file is written only when the trial is complete."""
+    path = _trial_path(stage, sugar_hz, bitter_hz, trial)
+    if path.exists():
+        return
+    started = time.time()
+    counts = run_one(sugar_hz, bitter_hz, seed)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"sugar_hz": sugar_hz, "bitter_hz": bitter_hz, "trial": trial, "seed": seed,
+                               "wall_s": time.time() - started, "counts": {str(k): v for k, v in counts.items()}}))
+    tmp.rename(path)
+
+
+def _run_all(stage, tasks, n_jobs):
+    """tasks: list of (sugar_hz, bitter_hz, trial, seed). Skips finished trials; logs progress."""
+    todo = [t for t in tasks if not _trial_path(stage, *t[:3]).exists()]
+    print(f"[{stage}] {len(tasks) - len(todo)} done, {len(todo)} to run, n_jobs={n_jobs}", flush=True)
     start = time.time()
-    out = []
-    gen = Parallel(n_jobs=-1, return_as="generator")(delayed(run_one)(*t) for t in tasks)
-    for n, res in enumerate(gen, 1):
-        out.append(res)
-        if n % 10 == 0 or n == len(tasks):
-            print(f"[{label}] {n}/{len(tasks)} trials, {time.time() - start:.0f} s", flush=True)
-    return out
+    gen = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(delayed(run_and_save)(stage, *t) for t in todo)
+    for n, _ in enumerate(gen, 1):
+        print(f"[{stage}] {n}/{len(todo)} trials, {time.time() - start:.0f} s", flush=True)
+    return time.time() - start
+
+
+def _collect(stage, tasks):
+    """Per-trial counts {int: int} in task order, plus the summed worker wall time."""
+    docs = [json.loads(_trial_path(stage, *t[:3]).read_text()) for t in tasks]
+    return [{int(k): v for k, v in d["counts"].items()} for d in docs], sum(d["wall_s"] for d in docs)
 
 
 def _summarise(counts_per_trial, mn9):
@@ -106,43 +129,57 @@ def _load(name):
     return json.loads((RAW / name).read_text())
 
 
-def stage_dose():
-    mn9 = mn9_index()
-    tasks = [(hz, 0, dose_seed(hz, t)) for hz in DOSE_RATES for t in range(N_TRIALS)]
-    start = time.time()
-    counts = _run_all(tasks, "dose")
-    dose = {}
-    for k, hz in enumerate(DOSE_RATES):
-        chunk = counts[k * N_TRIALS:(k + 1) * N_TRIALS]
-        dose[str(hz)] = dict(_summarise(chunk, mn9), seeds=[t[2] for t in tasks[k * N_TRIALS:(k + 1) * N_TRIALS]],
-                             spike_counts=[{str(i): n for i, n in c.items()} for c in chunk])
-    _save("dose.json", {"wall_s": time.time() - start, "dose": dose})
+def _conditions(stage, conds, mn9):
+    """conds: list of (key, sugar_hz, bitter_hz, seed_fn). Summaries from the per-trial files."""
+    out = {}
+    for key, sugar_hz, bitter_hz, seed_fn in conds:
+        tasks = [(sugar_hz, bitter_hz, t, seed_fn(t)) for t in range(N_TRIALS)]
+        counts, _ = _collect(stage, tasks)
+        out[key] = dict(_summarise(counts, mn9), sugar_hz=sugar_hz, bitter_hz=bitter_hz,
+                        seeds=[t[3] for t in tasks])
+    return out
 
 
-def stage_grid():
-    mn9 = mn9_index()
-    levels = taste_levels({int(k): v for k, v in _load("dose.json")["dose"].items()})
-    tasks = [(levels[s], levels[b], grid_seed(s, b, t)) for s in range(5) for b in range(5) for t in range(N_TRIALS)]
-    start = time.time()
-    counts = _run_all(tasks, "grid")
-    grid = {}
-    for k in range(25):
-        s, b = divmod(k, 5)
-        chunk = counts[k * N_TRIALS:(k + 1) * N_TRIALS]
-        grid[f"{s},{b}"] = dict(_summarise(chunk, mn9), sugar_level=s, bitter_level=b, sugar_hz=levels[s],
-                                bitter_hz=levels[b], seeds=[t[2] for t in tasks[k * N_TRIALS:(k + 1) * N_TRIALS]],
-                                spike_counts=[{str(i): n for i, n in c.items()} for c in chunk])
-    _save("grid.json", {"wall_s": time.time() - start, "levels": levels, "grid": grid})
+def _dose_conds():
+    return [(str(hz), hz, 0, lambda t, hz=hz: dose_seed(hz, t)) for hz in DOSE_RATES]
+
+
+def _grid_conds(levels):
+    return [(f"{s},{b}", levels[s], levels[b], lambda t, s=s, b=b: grid_seed(s, b, t))
+            for s in range(5) for b in range(5)]
+
+
+def _tasks(conds):
+    return [(hz_s, hz_b, t, seed(t)) for _, hz_s, hz_b, seed in conds for t in range(N_TRIALS)]
+
+
+def stage_dose(n_jobs):
+    wall = _run_all("dose", _tasks(_dose_conds()), n_jobs)
+    dose = _conditions("dose", _dose_conds(), mn9_index())
+    levels = taste_levels({int(k): v for k, v in dose.items()})
+    _save("dose.json", {"wall_s_this_invocation": wall, "dose": dose, "levels": levels})
+    print("DOSE MN9 means:", {k: round(v["mn9_hz_mean"], 2) for k, v in dose.items()})
+    print("LEVELS:", levels, flush=True)
+
+
+def stage_grid(n_jobs):
+    levels = _load("dose.json")["levels"]
+    wall = _run_all("grid", _tasks(_grid_conds(levels)), n_jobs)
+    grid = _conditions("grid", _grid_conds(levels), mn9_index())
+    _save("grid.json", {"wall_s_this_invocation": wall, "levels": levels, "grid": grid})
+    print("GRID MN9 means:", {k: round(v["mn9_hz_mean"], 2) for k, v in grid.items()}, flush=True)
 
 
 def _strip(summary):
     """Drop the bulky per-neuron fields; they stay in results/raw/."""
-    return {k: v for k, v in summary.items() if k not in ("spike_counts", "active_neurons")}
+    return {k: v for k, v in summary.items() if k != "active_neurons"}
 
 
 def stage_write():
     dose_raw, grid_raw = _load("dose.json"), _load("grid.json")
     levels = grid_raw["levels"]
+    stage_seconds = {st: _collect(st, _tasks(conds))[1] for st, conds in
+                     (("dose", _dose_conds()), ("grid", _grid_conds(levels)))}
     union = sorted(set().union(*[set(g["active_neurons"]) for g in grid_raw["grid"].values()]))
     ids = cn.load_neuron_ids()
     p = shiu.default_params
@@ -157,16 +194,22 @@ def stage_write():
         "parameters": {k: str(p[k]) for k in ("v_0", "v_rst", "v_th", "t_mbr", "tau", "t_rfc", "t_dly", "w_syn", "f_poi")}
                       | {"t_run": f"{T_RUN_MS} ms", "n_trials": N_TRIALS, "n_poisson_inputs_per_trial": N_INPUTS},
         "seeds": {"dose": f"{DOSE_SEED_BASE} + 100 * (sugar_hz // 10) + trial", "grid": f"{GRID_SEED_BASE} + 100 * (5 * sugar_level + bitter_level) + trial", "trial": "0..29"},
-        "dose_response_sugar_hz_bitter_0": {k: _strip(v) | {"seeds": v["seeds"]} for k, v in dose_raw["dose"].items()},
+        "dose_response_sugar_hz_bitter_0": {k: _strip(v) for k, v in dose_raw["dose"].items()},
         "levels_hz": levels,
         "levels_rule": "level 0 = 0; level 1 = smallest tested sugar rate with mean MN9 rate > 0; levels 2..4 evenly spaced from level 1 to 200 Hz, rounded to nearest 10 Hz",
         "grid": {k: _strip(v) for k, v in grid_raw["grid"].items()},
         "union_size": len(union),
         "union_flywire_ids": [int(ids[i]) for i in union],
-        "wall_clock_s": {"dose": dose_raw["wall_s"], "grid": grid_raw["wall_s"]},
-        "raw_files": ["results/raw/dose.json", "results/raw/grid.json"],
+        "wall_clock_s": {"summed_worker_seconds": stage_seconds,
+                         "note": "elapsed time of the final invocation per stage is in raw/*.json; runs were resumable"},
+        "raw_files": "results/raw/{dose,grid}/s<sugar>_b<bitter>_t<trial>.json hold per-trial sparse spike counts (brian index -> count)",
     }, indent=1))
 
 
 if __name__ == "__main__":
-    {"dose": stage_dose, "grid": stage_grid, "write": stage_write}[sys.argv[1]]()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage", choices=["dose", "grid", "write"])
+    ap.add_argument("--n-jobs", type=int, default=2)
+    args = ap.parse_args()
+    {"dose": lambda: stage_dose(args.n_jobs), "grid": lambda: stage_grid(args.n_jobs), "write": stage_write}[args.stage]()
