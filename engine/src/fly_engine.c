@@ -42,13 +42,14 @@ uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
             for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++)
                 sum[fly_col[c]] += mul32(fly_count[c], FLY_W_SYN);
         }
-        /* Second walk applies each target's full sum once (the later hits add the zeroed entry),
+        /* Second walk applies each target's full sum once (later hits see the zeroed entry),
          * so only touched targets are visited. */
         for (uint16_t s = 0; s < e->ring_len[slot]; s++) {
             const uint16_t pre = e->ring[slot][s];
             for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++) {
                 const uint16_t j = fly_col[c];
-                e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
+                /* Brian2 writes to g only when not refractory: deliveries to r[j] > 0 are discarded. */
+                if (e->refractory_left[j] == 0) e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
                 sum[j] = 0;
             }
         }
