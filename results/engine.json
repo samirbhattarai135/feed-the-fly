@@ -1,0 +1,19 @@
+{
+  "tests": {
+    "unit_checks": "all pass (clang -Wall -Wextra -Werror -O2, also -fsanitize=address,undefined)",
+    "trace_scripts_passed": "6/6 on the 534-neuron connectome (golden d3a2390) and 6/6 on the 5-neuron tiny fixture",
+    "steps_compared_per_connectome": 44000,
+    "result": "bit-identical S and H lines against pipeline.trace"
+  },
+  "host_benchmark": {
+    "cpu": "Apple M2, clang -O2, 534 neurons, 25710 connections, 200000 steps after 2000 warm-up",
+    "silence_steps_per_s": 734919,
+    "sugar200_steps_per_s": 269123,
+    "sugar200_spikes_per_step": 2.107
+  },
+  "estimate_not_measured": {
+    "host_cycles_per_step_at_3.5GHz": {"silence": 4800, "sugar200": 13000},
+    "xtensa_lx6_240MHz_note": "Guess: 3 to 6 times more cycles per step than the M2 (in-order, no 64-bit multiply, 3-cycle loads), giving about 15k to 30k cycles silent and 40k to 80k under sugar 200 Hz, i.e. roughly 3k to 6k steps/s at 240 MHz against the 10k needed. Firmware must measure on the device.",
+    "real_time_budget_cycles_per_step": 24000
+  }
+}
