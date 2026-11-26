@@ -12,8 +12,19 @@
     "sugar200_spikes_per_step": 2.107
   },
   "estimate_not_measured": {
-    "host_cycles_per_step_at_3.5GHz": {"silence": 4800, "sugar200": 13000},
+    "host_cycles_per_step_at_3.5GHz": {
+      "silence": 4800,
+      "sugar200": 13000
+    },
     "xtensa_lx6_240MHz_note": "Guess: 3 to 6 times more cycles per step than the M2 (in-order, no 64-bit multiply, 3-cycle loads), giving about 15k to 30k cycles silent and 40k to 80k under sugar 200 Hz, i.e. roughly 3k to 6k steps/s at 240 MHz against the 10k needed. Firmware must measure on the device.",
     "real_time_budget_cycles_per_step": 24000
-  }
+  },
+  "host_benchmark_after_mul32_zero_skip_dirty_delivery": {
+    "note": "best of 7, shared noisy host; before/after interleaved runs on same machine",
+    "silence_steps_per_s_before": "585k-600k",
+    "silence_steps_per_s_after": "1.1M-1.18M",
+    "sugar200_steps_per_s_before": "230k-238k",
+    "sugar200_steps_per_s_after": "169k-355k (noisy, no regression in best runs)"
+  },
+  "xtensa_compile_check": "xtensa-esp32-elf-gcc 2601 -O2 -Wall -Wextra -Werror -S: warning-free, 0 __muldi3 calls; mull/mulsh used. Only __udivdi3 is in fly_engine_set_input_hz (p_from_hz), not the step loop."
 }
