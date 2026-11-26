@@ -27,6 +27,7 @@ uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
         if (e->refractory_left[i] > 0) e->refractory_left[i]--;
         if (e->refractory_left[i] != 0) continue;
         const int32_t v = e->v[i], g = e->g[i];
+        if ((v | g) == 0) continue; /* rshift30(0) == 0 and 0 <= V_TH, so integrating is a no-op */
         e->v[i] = fly_sat32(fly_rshift30(mul32(v, FLY_A_M) + mul32(g, FLY_C_VG)));
         e->g[i] = fly_sat32(fly_rshift30(mul32(g, FLY_A_S)));
         if (e->v[i] > FLY_V_TH) fired[n_fired++] = i;
@@ -41,8 +42,16 @@ uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
             for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++)
                 sum[fly_col[c]] += mul32(fly_count[c], FLY_W_SYN);
         }
-        for (uint16_t j = 0; j < FLY_N_NEURONS; j++)
-            if (sum[j]) e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
+        /* Second walk applies each target's full sum once (the later hits add the zeroed entry),
+         * so only touched targets are visited. */
+        for (uint16_t s = 0; s < e->ring_len[slot]; s++) {
+            const uint16_t pre = e->ring[slot][s];
+            for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++) {
+                const uint16_t j = fly_col[c];
+                e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
+                sum[j] = 0;
+            }
+        }
     }
 
     /* 3b: every input neuron draws every step, so streams stay aligned across rate changes. */
