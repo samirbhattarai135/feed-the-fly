@@ -197,7 +197,8 @@ def stage_write():
         "dose_response_sugar_hz_bitter_0": {k: _strip(v) for k, v in dose_raw["dose"].items()},
         "levels_hz": levels,
         "levels_rule": "level 0 = 0; level 1 = smallest tested sugar rate with mean MN9 rate > 0; levels 2..4 evenly spaced from level 1 to 200 Hz, rounded to nearest 10 Hz",
-        "grid": {k: _strip(v) for k, v in grid_raw["grid"].items()},
+        "grid": {k: _strip(v) | {"active_flywire_ids": sorted(int(ids[i]) for i in v["active_neurons"])}
+                 for k, v in grid_raw["grid"].items()},
         "union_size": len(union),
         "union_flywire_ids": [int(ids[i]) for i in union],
         "wall_clock_s": {"summed_worker_seconds": stage_seconds,
