@@ -13,6 +13,11 @@ class BaselineTest(unittest.TestCase):
     def test_silent_without_input(self):
         self.assertEqual(baseline.run_one(0, 0, seed=7, t_run_ms=50), {})
 
+    def test_store_restore_matches_rebuild(self):
+        report = baseline.check_equivalence(cases=((200, 0, (1, 2)), (100, 100, (3,))), t_run_ms=100)
+        self.assertTrue(all(r["identical"] for r in report), report)
+        self.assertGreater(sum(r["n_spikes_rebuild"] for r in report), 0)
+
     def test_taste_levels_rule(self):
         dose = {hz: {"mn9_hz_mean": 0.0 if hz < 40 else 1.0} for hz in baseline.DOSE_RATES}
         self.assertEqual(baseline.taste_levels(dose), [0, 40, 90, 150, 200])

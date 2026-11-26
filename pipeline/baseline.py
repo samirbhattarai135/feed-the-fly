@@ -41,17 +41,74 @@ def grid_seed(sugar_level, bitter_level, trial):
     return GRID_SEED_BASE + 100 * (5 * sugar_level + bitter_level) + trial
 
 
-def run_one(sugar_hz, bitter_hz, seed, t_run_ms=T_RUN_MS):
-    """One trial. Returns {brian neuron index: spike count} for neurons that spiked."""
+def _setup(sugar_hz, bitter_hz, t_run_ms):
     idx = {f: i for i, f in enumerate(cn.load_neuron_ids())}
     exc = [idx[i] for i in cn.SUGAR_GRN_IDS]
     exc2 = [idx[i] for i in cn.BITTER_GRN_IDS]
     if len(exc) + len(exc2) != N_INPUTS:
         raise RuntimeError("both GRN lists must be Poisson inputs in every condition")
     params = dict(shiu.default_params, t_run=t_run_ms * ms, r_poi=sugar_hz * Hz, r_poi2=bitter_hz * Hz)
+    return exc, exc2, params
+
+
+def rebuild_trains(sugar_hz, bitter_hz, seed, t_run_ms=T_RUN_MS):
+    """Reference path: Shiu's run_trial, which rebuilds the whole network. {neuron: spike times in s}."""
+    exc, exc2, params = _setup(sugar_hz, bitter_hz, t_run_ms)
     brian2.seed(seed)
     trains = shiu.run_trial(exc, exc2, [], cn.COMPLETENESS.path, cn.CONNECTIVITY.path, params)
-    return {int(k): len(v) for k, v in trains.items()}
+    return {int(k): np.asarray(v / brian2.second) for k, v in trains.items()}
+
+
+def restore_trains(sugar_hz, bitter_hz, seeds, t_run_ms=T_RUN_MS):
+    """Fast path: Shiu's create_model and poi once, then store()/restore() and seed() per trial."""
+    exc, exc2, params = _setup(sugar_hz, bitter_hz, t_run_ms)
+    neu, syn, mon = shiu.create_model(cn.COMPLETENESS.path, cn.CONNECTIVITY.path, params)
+    pois, neu = shiu.poi(neu, exc, exc2, params)
+    net = brian2.Network(neu, syn, mon, *pois)
+    net.store()
+    for seed in seeds:
+        net.restore()
+        brian2.seed(seed)
+        net.run(params["t_run"])
+        yield {int(k): np.asarray(v / brian2.second) for k, v in shiu.get_spk_trn(mon).items()}
+
+
+def run_one(sugar_hz, bitter_hz, seed, t_run_ms=T_RUN_MS):
+    """One rebuilt trial. Returns {brian neuron index: spike count}."""
+    return {k: len(v) for k, v in rebuild_trains(sugar_hz, bitter_hz, seed, t_run_ms).items()}
+
+
+def _phase(path, cases, t_run_ms):
+    """Every trial of the cases on one path, in order. {neuron: spike times} per trial."""
+    out = []
+    for sugar_hz, bitter_hz, seeds in cases:
+        if path == "rebuild":
+            out += [rebuild_trains(sugar_hz, bitter_hz, sd, t_run_ms) for sd in seeds]
+        else:
+            out += list(restore_trains(sugar_hz, bitter_hz, seeds, t_run_ms))
+    return out
+
+
+def check_equivalence(cases=((200, 0, (1, 2, 3)), (100, 100, (4, 5))), t_run_ms=T_RUN_MS):
+    """Do rebuild and store/restore give identical spike trains? Returns a JSON-able report.
+
+    Each path runs alone in its own fresh process: Brian2's random stream depends on what ran earlier
+    in the same process, so mixing the two paths in one process compares different streams.
+    """
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    results = {}
+    for path in ("rebuild", "restore"):
+        with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
+            results[path] = pool.submit(_phase, path, cases, t_run_ms).result()
+    keys = [(s, b, sd) for s, b, seeds in cases for sd in seeds]
+    report = []
+    for (sugar_hz, bitter_hz, seed), slow, fast in zip(keys, results["rebuild"], results["restore"]):
+        same = slow.keys() == fast.keys() and all(np.array_equal(slow[k], fast[k]) for k in slow)
+        report.append({"sugar_hz": sugar_hz, "bitter_hz": bitter_hz, "seed": seed, "identical": same,
+                       "n_spikes_rebuild": int(sum(map(len, slow.values()))),
+                       "n_spikes_restore": int(sum(map(len, fast.values())))})
+    return report
 
 
 def mn9_index():
@@ -62,28 +119,34 @@ def _trial_path(stage, sugar_hz, bitter_hz, trial):
     return RAW / stage / f"s{sugar_hz}_b{bitter_hz}_t{trial}.json"
 
 
-def run_and_save(stage, sugar_hz, bitter_hz, trial, seed):
-    """Run one trial unless its file exists; the file is written only when the trial is complete."""
-    path = _trial_path(stage, sugar_hz, bitter_hz, trial)
-    if path.exists():
+def run_condition(stage, sugar_hz, bitter_hz, items):
+    """items: [(trial, seed)]. Builds the network once, skips trials whose file exists."""
+    todo = [(t, sd) for t, sd in items if not _trial_path(stage, sugar_hz, bitter_hz, t).exists()]
+    if not todo:
         return
     started = time.time()
-    counts = run_one(sugar_hz, bitter_hz, seed)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"sugar_hz": sugar_hz, "bitter_hz": bitter_hz, "trial": trial, "seed": seed,
-                               "wall_s": time.time() - started, "counts": {str(k): v for k, v in counts.items()}}))
-    tmp.rename(path)
+    for (trial, seed), trains in zip(todo, restore_trains(sugar_hz, bitter_hz, [sd for _, sd in todo])):
+        path = _trial_path(stage, sugar_hz, bitter_hz, trial)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"sugar_hz": sugar_hz, "bitter_hz": bitter_hz, "trial": trial, "seed": seed,
+                                   "path": "store_restore", "wall_s": time.time() - started,
+                                   "counts": {str(k): len(v) for k, v in trains.items()}}))
+        tmp.rename(path)
+        started = time.time()
 
 
 def _run_all(stage, tasks, n_jobs):
-    """tasks: list of (sugar_hz, bitter_hz, trial, seed). Skips finished trials; logs progress."""
-    todo = [t for t in tasks if not _trial_path(stage, *t[:3]).exists()]
-    print(f"[{stage}] {len(tasks) - len(todo)} done, {len(todo)} to run, n_jobs={n_jobs}", flush=True)
+    """tasks: list of (sugar_hz, bitter_hz, trial, seed). One job per condition; logs progress."""
+    by_cond = {}
+    for sugar_hz, bitter_hz, trial, seed in tasks:
+        by_cond.setdefault((sugar_hz, bitter_hz), []).append((trial, seed))
+    print(f"[{stage}] {len(by_cond)} conditions, n_jobs={n_jobs}", flush=True)
     start = time.time()
-    gen = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(delayed(run_and_save)(stage, *t) for t in todo)
+    gen = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
+        delayed(run_condition)(stage, s, b, items) for (s, b), items in by_cond.items())
     for n, _ in enumerate(gen, 1):
-        print(f"[{stage}] {n}/{len(todo)} trials, {time.time() - start:.0f} s", flush=True)
+        print(f"[{stage}] {n}/{len(by_cond)} conditions, {time.time() - start:.0f} s", flush=True)
     return time.time() - start
 
 
@@ -175,6 +238,12 @@ def _strip(summary):
     return {k: v for k, v in summary.items() if k != "active_neurons"}
 
 
+def stage_equivalence():
+    report = check_equivalence()
+    _save("equivalence.json", report)
+    print("EQUIVALENCE all identical:", all(r["identical"] for r in report), report, flush=True)
+
+
 def stage_write():
     dose_raw, grid_raw = _load("dose.json"), _load("grid.json")
     levels = grid_raw["levels"]
@@ -203,6 +272,7 @@ def stage_write():
         "union_flywire_ids": [int(ids[i]) for i in union],
         "wall_clock_s": {"summed_worker_seconds": stage_seconds,
                          "note": "elapsed time of the final invocation per stage is in raw/*.json; runs were resumable"},
+        "rebuild_vs_store_restore": _load("equivalence.json"),
         "raw_files": "results/raw/{dose,grid}/s<sugar>_b<bitter>_t<trial>.json hold per-trial sparse spike counts (brian index -> count)",
     }, indent=1))
 
@@ -210,7 +280,8 @@ def stage_write():
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["dose", "grid", "write"])
+    ap.add_argument("stage", choices=["dose", "grid", "write", "equivalence"])
     ap.add_argument("--n-jobs", type=int, default=2)
     args = ap.parse_args()
-    {"dose": lambda: stage_dose(args.n_jobs), "grid": lambda: stage_grid(args.n_jobs), "write": stage_write}[args.stage]()
+    {"dose": lambda: stage_dose(args.n_jobs), "grid": lambda: stage_grid(args.n_jobs), "write": stage_write,
+     "equivalence": stage_equivalence}[args.stage]()
