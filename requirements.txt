@@ -1,0 +1,7 @@
+# Tested on Python 3.15.2. The paper used Brian2 2.5.1; this project uses 2.11.0.
+brian2==2.11.0
+Cython==3.3.2
+numpy==2.5.5
+pandas==3.1.1
+pyarrow==26.0.1
+sympy==1.14.0

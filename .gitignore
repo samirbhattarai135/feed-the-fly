@@ -1,0 +1,7 @@
+data/
+results/raw/
+.venv/
+__pycache__/
+build/
+*.o
+.DS_Store
