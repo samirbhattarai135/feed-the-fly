@@ -22,6 +22,7 @@ class Compare(unittest.TestCase):
         self.assertEqual(jaccard(set(), set()), 1.0)
 
     def test_flags_two_vs_bonferroni(self):
+        base = synthetic_baseline()
         rates = [12.5] * 30
         # constant rates: golden se = 0, so z = 2.5 / 1 = 2.5: fails 2 SE, passes 3.1 SE
         out = compare(base, {"0,0": {"rates": rates, "active_ids": [1, 2]},
