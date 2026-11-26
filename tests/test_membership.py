@@ -1,7 +1,8 @@
-"""Subcircuit run == full-brain run restricted to the subcircuit, spike for spike.
+"""SPEC 7a.4: full-brain run vs subcircuit run on held-out seeds.
 
-Needs the full 14.7M-connection brain (about 30 s to build, minutes to run), so it only runs with
-FLY_HEAVY=1.
+Subcircuit neurons must spike identically in both runs for as long as no outside neuron has
+spiked. Outside spikes are reported per simulated second (target zero), not asserted away.
+Needs the 14.7M-connection brain (about 30 s to build, minutes to run): FLY_HEAVY=1 only.
 """
 import json
 import os
@@ -15,6 +16,7 @@ from pipeline.extract import full_brain
 from pipeline.golden import run_script
 
 SCRIPTS = Path(__file__).parent / "scripts"
+HELD_OUT_SEEDS = (9001, 9002)  # build seeds are 1000+ (grid) and 5000+ (switching)
 
 
 @unittest.skipUnless(os.environ.get("FLY_HEAVY"), "set FLY_HEAVY=1 to run full-brain tests")
@@ -25,23 +27,29 @@ class Membership(unittest.TestCase):
         cls.sub = codegen.load_subcircuit(codegen.SUBCIRCUIT_JSON)
         brain_index = {int(f): i for i, f in enumerate(connectome.load_neuron_ids())}
         cls.to_brain = np.array([brain_index[int(f)] for f in cls.sub.flywire_ids])
+        cls.member = np.zeros(cls.full.n, bool)
+        cls.member[cls.to_brain] = True
 
-    def check(self, name: str, steps: int):
+    def check(self, name: str, seed: int, steps: int = 3000):
         script = json.loads((SCRIPTS / name).read_text())
-        script["steps"] = steps
-        member = np.zeros(self.full.n, bool)
-        member[self.to_brain] = True
+        script.update(seed=seed, steps=steps)
         sub_run = run_script(self.sub.net, script)
+        outside, first_outside = 0, None
         for t, full_spikes, _ in run_script(self.full, script):
             _, sub_spikes, _ = next(sub_run)
-            self.assertTrue(member[full_spikes].all(), f"{name} t={t}: spike outside the subcircuit")
-            self.assertEqual(list(self.to_brain[sub_spikes]), list(full_spikes), f"{name} t={t}")
+            n_out = int((~self.member[full_spikes]).sum())
+            outside += n_out
+            if n_out and first_outside is None:
+                first_outside = t
+            if first_outside is None or t < first_outside:
+                self.assertEqual(list(self.to_brain[sub_spikes]), list(full_spikes), f"{name} seed {seed} t={t}")
+        print(f"{name} seed {seed}: {outside / (steps * 1e-4):.2f} outside spikes per simulated second, "
+              f"first outside spike {first_outside}")
 
-    def test_sugar_bitter(self):
-        self.check("sugar_bitter.json", 3000)
-
-    def test_switching(self):
-        self.check("switching.json", 3000)
+    def test_held_out_seeds(self):
+        for seed in HELD_OUT_SEEDS:
+            for name in ("sugar_bitter.json", "switching.json"):
+                self.check(name, seed)
 
 
 if __name__ == "__main__":

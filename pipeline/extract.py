@@ -83,3 +83,33 @@ def grid_rates(net: Network, levels_hz, trials: int, steps: int = 10000) -> np.n
                     counts[sim.step()] += 1
             out.append(counts / trials / (steps * 1e-4))
     return np.array(out)
+
+
+def main() -> None:
+    """Build the pinned subcircuit from membership build runs.
+
+    python -m pipeline.extract --levels 0 50 100 150 200 --runs results/runs/build_grid.json ...
+    """
+    import argparse
+    import json
+
+    from pipeline import codegen
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", nargs="+", required=True)
+    parser.add_argument("--levels", type=int, nargs="+", required=True)
+    parser.add_argument("--rank-trials", type=int, default=3, help="golden trials per cell for raster ranking")
+    args = parser.parse_args()
+    fired = set(GRN_IDS)
+    for path in args.runs:
+        with open(path) as stream:
+            fired |= set(json.load(stream)["fired_flywire_ids"])
+    ids, net = subnetwork(fired)
+    rows = rank_raster_rows(ids, grid_rates(net, args.levels, args.rank_trials))
+    sub = Subcircuit(ids, net, rows, tuple(args.levels))
+    codegen.save_subcircuit(sub, codegen.SUBCIRCUIT_JSON)
+    print(f"subcircuit: {net.n} neurons, {len(net.col)} connections")
+
+
+if __name__ == "__main__":
+    main()
