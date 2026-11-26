@@ -94,16 +94,22 @@ class Golden:
         self.p = (0, 0)  # (sugar, bitter) probabilities * 2^32
         self.t = 0
         self._acc = np.zeros(n, np.int64)
+        self.active = np.zeros(0, np.int64)
 
     def set_input_hz(self, sugar_hz: int, bitter_hz: int) -> None:
         self.p = (p_from_hz(sugar_hz), p_from_hz(bitter_hz))
 
-    def _integrate(self) -> None:
-        self.r = np.maximum(self.r - 1, 0)
-        live = self.r == 0
+    # A neuron with v = g = 0 and r = 0 is a fixed point of the integrator (rshift30(2^29 * 0 + 2^29) = 0),
+    # so only the `active` indices (anything nonzero, or refractory) need work. Results are identical to a
+    # dense update; this only makes the 127k-neuron full brain tractable.
+    def _integrate(self) -> np.ndarray:
+        act = self.active
+        self.r[act] = np.maximum(self.r[act] - 1, 0)
+        live = act[self.r[act] == 0]
         v, g = self.v[live], self.g[live]
         self.v[live] = sat32(rshift30(v * A_M + g * C_VG))
         self.g[live] = sat32(rshift30(g * A_S))
+        return live
 
     def _deliver(self, slot: int) -> None:
         pre = self.ring[slot]
@@ -128,8 +134,8 @@ class Golden:
                 self.v[i] = min(self.v[i] + W_POI, INT32_MAX)
 
     def step(self) -> np.ndarray:
-        self._integrate()
-        spiked = np.flatnonzero((self.r == 0) & (self.v > V_TH))
+        live = self._integrate()
+        spiked = live[self.v[live] > V_TH]
         slot = self.t % DELAY_STEPS
         self._deliver(slot)
         self._draw_inputs()
@@ -137,6 +143,7 @@ class Golden:
         self.v[spiked] = 0
         self.g[spiked] = 0
         self.r[spiked] = self.refractory[spiked]
+        self.active = np.flatnonzero((self.v != 0) | (self.g != 0) | (self.r > 0))
         self.t += 1
         return spiked
 
