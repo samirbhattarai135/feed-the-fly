@@ -12,12 +12,13 @@ import math
 import platform
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
 from pathlib import Path
 
 import brian2
 import numpy as np
 from brian2 import Hz, ms
-from joblib import Parallel, delayed
 
 from pipeline import connectome as cn
 from pipeline import shiu_model as shiu
@@ -95,8 +96,6 @@ def check_equivalence(cases=((200, 0, (1, 2, 3)), (100, 100, (4, 5))), t_run_ms=
     Each path runs alone in its own fresh process: Brian2's random stream depends on what ran earlier
     in the same process, so mixing the two paths in one process compares different streams.
     """
-    from concurrent.futures import ProcessPoolExecutor
-    from multiprocessing import get_context
     results = {}
     for path in ("rebuild", "restore"):
         with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
@@ -143,10 +142,13 @@ def _run_all(stage, tasks, n_jobs):
         by_cond.setdefault((sugar_hz, bitter_hz), []).append((trial, seed))
     print(f"[{stage}] {len(by_cond)} conditions, n_jobs={n_jobs}", flush=True)
     start = time.time()
-    gen = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
-        delayed(run_condition)(stage, s, b, items) for (s, b), items in by_cond.items())
-    for n, _ in enumerate(gen, 1):
-        print(f"[{stage}] {n}/{len(by_cond)} conditions, {time.time() - start:.0f} s", flush=True)
+    # A fresh process per condition (max_tasks_per_child=1): Brian2's random stream depends on process
+    # history, so this makes every trial reproducible from (condition, seed) alone.
+    with ProcessPoolExecutor(n_jobs, mp_context=get_context("spawn"), max_tasks_per_child=1) as pool:
+        futures = [pool.submit(run_condition, stage, s, b, items) for (s, b), items in by_cond.items()]
+        for n, future in enumerate(as_completed(futures), 1):
+            future.result()
+            print(f"[{stage}] {n}/{len(by_cond)} conditions, {time.time() - start:.0f} s", flush=True)
     return time.time() - start
 
 
@@ -273,6 +275,10 @@ def stage_write():
         "wall_clock_s": {"summed_worker_seconds": stage_seconds,
                          "note": "elapsed time of the final invocation per stage is in raw/*.json; runs were resumable"},
         "rebuild_vs_store_restore": _load("equivalence.json"),
+        "reproducibility": {
+            "rule": "trial = fresh process per condition; build once; for each trial: restore, seed(seed), run",
+            "note": "Seeds are not reproducible across different process histories in Brian2 2.11 (evidence: results/raw/equivalence_mixed_process_FIRST_ATTEMPT.json); the fresh-process-per-condition rule removes the dependence.",
+            "equivalence_first_attempt_file": "results/raw/equivalence_mixed_process_FIRST_ATTEMPT.json"},
         "raw_files": "results/raw/{dose,grid}/s<sugar>_b<bitter>_t<trial>.json hold per-trial sparse spike counts (brian index -> count)",
     }, indent=1))
 
