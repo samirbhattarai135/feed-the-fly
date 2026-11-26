@@ -20,6 +20,9 @@ constexpr int kTongueMaxLength = kPanelWidth - 1 - kTongueTipRadius - kMouthX;
 bool display_begin() {
     Wire.begin(kPinSda, kPinScl);
     Wire.setClock(kI2cClockHz);
+    // Adafruit's begin() only fails on allocation, so probe the address first.
+    Wire.beginTransmission(kOledAddress);
+    if (Wire.endTransmission() != 0) return false;
     if (!oled.begin(SSD1306_SWITCHCAPVCC, kOledAddress)) return false;
     oled.clearDisplay();
     oled.display();

@@ -10,6 +10,7 @@ static TapDetector bitter_tap;
 static bool boot_was_down = false;
 
 static void calibrate(TapDetector &tap, int pin) {
+    for (int i = 0; i < kTouchWarmupReads; ++i) touchRead(pin);  // first reads after init can be 0
     uint32_t sum = 0;
     uint16_t low = UINT16_MAX, high = 0;
     for (int i = 0; i < kTouchCalibrationSamples; ++i) {

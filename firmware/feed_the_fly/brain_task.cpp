@@ -73,6 +73,7 @@ static void brain_main(void *) {
             const uint32_t skip = due_ms - done_ms - 1;
             done_ms += skip;
             dropped_ms += skip;
+            vTaskDelay(1);  // overloaded: still give the loop task (serial commands) a turn
         }
 
         const int64_t batch_start_us = esp_timer_get_time();

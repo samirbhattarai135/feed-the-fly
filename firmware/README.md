@@ -4,8 +4,10 @@ Arduino sketch for the ESP32 DevKit. Needs the `esp32:esp32` core (tested with 3
 SSD1306 and Adafruit GFX, and the repo's `engine/` folder as an Arduino library (which also holds the generated `fly_connectome.*`).
 
 ```
-arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all --library ../engine firmware/feed_the_fly
+arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all --library engine firmware/feed_the_fly
 ```
+
+Run from the repo root.
 
 Wiring is in `WIRING.md`.
 

@@ -42,6 +42,7 @@ constexpr float kTongueFullScaleHz = 100.0f;
 
 // Touch calibration: untouched samples at boot give baseline and noise; a touch is a drop of
 // more than max(kTouchNoiseFactor x noise, baseline / kTouchFractionDivisor).
+constexpr int kTouchWarmupReads = 8;
 constexpr int kTouchCalibrationSamples = 64;
 constexpr uint32_t kTouchNoiseFactor = 4;
 constexpr uint32_t kTouchFractionDivisor = 10;

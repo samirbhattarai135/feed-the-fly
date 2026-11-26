@@ -4,7 +4,7 @@
 
 #include "snapshot.h"
 
-// Returns false if the OLED does not answer on I2C.
+// Returns false if nothing acknowledges the OLED address on I2C.
 bool display_begin();
 void display_render(const Snapshot &snapshot);
 
