@@ -1,0 +1,1 @@
+{"seed": 6, "steps": 20000, "events": [{"t": 0, "sugar_hz": 100, "bitter_hz": 0}, {"t": 5000, "sugar_hz": 200, "bitter_hz": 0}, {"t": 10000, "sugar_hz": 200, "bitter_hz": 100}, {"t": 15000, "sugar_hz": 0, "bitter_hz": 200}]}
