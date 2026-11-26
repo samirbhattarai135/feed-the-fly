@@ -101,9 +101,10 @@ Step t, in this order (it mirrors Brian2's schedule: groups, thresholds, synapse
 2. **Threshold.** Neuron i spikes when `r[i] == 0 and v[i] > V_TH`. The spike list for step t
    is in ascending index order.
 3. **Synapses.**
-   a. Deliver ring slot `t mod D`, which holds the spikes from step t - D. Take each presynaptic
-      neuron in stored order, and each of its outgoing connections in CSR order:
-      `g[post] = sat32(g[post] + count * W_SYN)`. Delivery to refractory neurons still happens.
+   a. Deliver ring slot `t mod D`, which holds the spikes from step t - D. For each neuron j, sum
+      in int64 `count * W_SYN` over every connection from a neuron in that slot to j, then set
+      `g[j] = sat32(g[j] + sum)`. The order of terms inside the sum does not matter. Delivery to
+      refractory neurons still happens.
    b. Input. Take each input neuron k in order: draw, and on an event set
       `v[k] = sat32(v[k] + W_POI)`.
    c. Overwrite ring slot `t mod D` with this step's spike list.
