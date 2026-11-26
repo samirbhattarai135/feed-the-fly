@@ -95,6 +95,7 @@ class Golden:
         self.t = 0
         self._acc = np.zeros(n, np.int64)
         self.active = np.zeros(0, np.int64)
+        self.sat_events = 0  # SPEC section 4: must stay zero in any valid run
 
     def set_input_hz(self, sugar_hz: int, bitter_hz: int) -> None:
         self.p = (p_from_hz(sugar_hz), p_from_hz(bitter_hz))
@@ -102,13 +103,17 @@ class Golden:
     # A neuron with v = g = 0 and r = 0 is a fixed point of the integrator (rshift30(2^29 * 0 + 2^29) = 0),
     # so only the `active` indices (anything nonzero, or refractory) need work. Results are identical to a
     # dense update; this only makes the 127k-neuron full brain tractable.
+    def _sat(self, x):
+        self.sat_events += int(np.count_nonzero((x < INT32_MIN) | (x > INT32_MAX)))
+        return sat32(x)
+
     def _integrate(self) -> np.ndarray:
         act = self.active
         self.r[act] = np.maximum(self.r[act] - 1, 0)
         live = act[self.r[act] == 0]
         v, g = self.v[live], self.g[live]
-        self.v[live] = sat32(rshift30(v * A_M + g * C_VG))
-        self.g[live] = sat32(rshift30(g * A_S))
+        self.v[live] = self._sat(rshift30(v * A_M + g * C_VG))
+        self.g[live] = self._sat(rshift30(g * A_S))
         return live
 
     def _deliver(self, slot: int) -> None:
@@ -120,9 +125,11 @@ class Golden:
         offsets = np.cumsum(lengths) - lengths
         idx = np.arange(lengths.sum()) + np.repeat(starts - offsets, lengths)
         cols = self.col[idx]
-        np.add.at(self._acc, cols, self.weight[idx])
+        open_ = self.r[cols] == 0  # deliveries to refractory neurons are discarded (Brian2: g is "unless refractory")
+        cols = cols[open_]
+        np.add.at(self._acc, cols, self.weight[idx][open_])
         hit = np.unique(cols)
-        self.g[hit] = sat32(self.g[hit] + self._acc[hit])
+        self.g[hit] = self._sat(self.g[hit] + self._acc[hit])
         self._acc[hit] = 0
 
     def _draw_inputs(self) -> None:
@@ -131,7 +138,7 @@ class Golden:
             p = self.p[0] if k < self.net.n_sugar else self.p[1]
             if self.rng[k] < p:
                 i = self.net.input_idx[k]
-                self.v[i] = min(self.v[i] + W_POI, INT32_MAX)
+                self.v[i] = self._sat(self.v[i] + W_POI)
 
     def step(self) -> np.ndarray:
         live = self._integrate()

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from pipeline import codegen
-from pipeline.golden import (CONSTANTS, Golden, Network, p_from_hz, rshift30, sat32, xorshift32,
+from pipeline.golden import (CONSTANTS, Golden, Network, run_script, p_from_hz, rshift30, sat32, xorshift32,
                              xorshift_seeds)
 from pipeline.trace import trace_lines
 
@@ -43,6 +43,25 @@ class Behaviour(unittest.TestCase):
         self.assertEqual(spikes[1], [0])
         later = [t for t in spikes if 1 in spikes[t]]
         self.assertTrue(later and later[0] >= 1 + 18)  # delay of 18 steps before neuron 1 even gets g
+
+    def test_delivery_to_refractory_neuron_is_discarded(self):
+        net = Network(np.array([0, 1, 1]), np.array([1]), np.array([2000]), np.array([0]), n_sugar=1)
+        sim = Golden(net, 1)
+        sim.r[1] = 5
+        sim.ring[0] = np.array([0])
+        sim._deliver(0)
+        self.assertEqual(int(sim.g[1]), 0)
+        sim.r[1] = 0
+        sim._deliver(0)
+        self.assertEqual(int(sim.g[1]), 2000 * CONSTANTS["W_SYN"])
+
+    def test_no_saturation_on_scripts(self):
+        net = codegen.load_network()
+        for name in ("long20k.json", "switching.json"):
+            script = json.loads((SCRIPTS / name).read_text())
+            script["steps"] = min(script["steps"], 8000)
+            sims = [sim for _, _, sim in run_script(net, script)]
+            self.assertEqual(sims[-1].sat_events, 0, name)
 
     def test_silence_stays_at_rest(self):
         net = codegen.load_network()
