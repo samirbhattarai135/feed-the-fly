@@ -132,11 +132,13 @@ A rate change set between steps takes effect on the next step's draws.
 
 Taste levels (`fly_level_hz`), computed by `pipeline/baseline.py` from the Brian2 sugar
 dose-response (0 to 200 Hz in steps of 10, bitter 0, 30 seeded trials):
-- level 0 is 0;
-- level 1 is the smallest tested rate whose mean MN9 rate is above 0;
-- levels 2 to 4 are evenly spaced from level 1 to 200, rounded to the nearest 10 Hz.
+- level 0 is 0 and level 4 is 200;
+- levels 1, 2 and 3 are the sugar rates where mean MN9 reaches 25%, 50% and 75% of its mean at
+  200 Hz. Each is found by linear interpolation between neighbouring tested rates, then rounded to
+  the nearest 10 Hz.
 
-Bitter uses the same levels.
+This spaces the levels by response, so every tap visibly changes the tongue. The earlier rule
+("the first rate above 0") gave 30 Hz, where MN9 averages 0.2 Hz. Bitter uses the same levels.
 
 Subcircuit rule (`pipeline/extract.py`): the union of neurons that spike at least once in golden
 runs of the **full** brain over a listed set of build seeds. The runs cover the 5x5 level grid
@@ -196,8 +198,9 @@ An event applies before step t. Rates are 0 until the first event.
 3. Golden and Brian2: for each cell of the 5x5 sugar x bitter level grid, over 30 trials each, the
    difference in mean MN9 rate is expressed in combined standard errors, `|d| / sqrt(se1^2 + se2^2)`.
    If both SEs are 0, the means must be equal. Seeds are fixed before the run and never re-rolled.
-   The pass threshold is 2 SE per cell; at that threshold a perfect model is expected to fail
-   about 1 of 25 cells by chance, and the report says so. Active-set Jaccard is reported too.
+   The pass threshold is **3.1 SE per cell**, a Bonferroni correction for 25 cells at a 5%
+   family-wise rate. The 2 SE result is reported alongside it; at 2 SE a perfect model would be
+   expected to fail about 1 of 25 cells by chance. Active-set Jaccard is reported too.
    Every value is written to `results/`, whether it passes or fails.
 4. Subcircuit membership: the subcircuit is built from the build seeds (section 5), then the
    full-brain golden model is run on **held-out** seeds. On those seeds:
