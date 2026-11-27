@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-labelledby="t d">
+<title id="t">MN9 firing rate against sugar rate</title>
+<desc id="d">Brian2 mean MN9 rate over 30 trials per point, with standard error bars, for sugar from 0 to 200 Hz and bitter 0. Five taste levels are marked.</desc>
+<style>
+  :root { --bg: #ffffff; --fg: #24292f; --muted: #6e7781; --grid: #d0d7de; --line: #0969da; --level: #bc4c00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --grid: #30363d; --line: #58a6ff; --level: #ffa657; }
+  }
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--fg); font-size: 13px; }
+  .muted { fill: var(--muted); font-size: 12px; }
+  .grid { stroke: var(--grid); stroke-width: 1; }
+  .axis { stroke: var(--muted); stroke-width: 1; }
+  .series { fill: none; stroke: var(--line); stroke-width: 2; }
+  .dot { fill: var(--line); }
+  .err { stroke: var(--line); stroke-width: 1.5; }
+  .level { stroke: var(--level); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  .levellabel { fill: var(--level); font-size: 12px; font-weight: 600; }
+</style>
+<rect width="720" height="420" rx="6" fill="var(--bg)"/>
+<line class="grid" x1="64" x2="696" y1="364.0" y2="364.0"/>
+<text class="muted" x="56" y="368.0" text-anchor="end">0</text>
+<line class="grid" x1="64" x2="696" y1="312.0" y2="312.0"/>
+<text class="muted" x="56" y="316.0" text-anchor="end">20</text>
+<line class="grid" x1="64" x2="696" y1="260.0" y2="260.0"/>
+<text class="muted" x="56" y="264.0" text-anchor="end">40</text>
+<line class="grid" x1="64" x2="696" y1="208.0" y2="208.0"/>
+<text class="muted" x="56" y="212.0" text-anchor="end">60</text>
+<line class="grid" x1="64" x2="696" y1="156.0" y2="156.0"/>
+<text class="muted" x="56" y="160.0" text-anchor="end">80</text>
+<line class="grid" x1="64" x2="696" y1="104.0" y2="104.0"/>
+<text class="muted" x="56" y="108.0" text-anchor="end">100</text>
+<line class="grid" x1="64" x2="696" y1="52.0" y2="52.0"/>
+<text class="muted" x="56" y="56.0" text-anchor="end">120</text>
+<text class="muted" x="64.0" y="384" text-anchor="middle">0</text>
+<text class="muted" x="222.0" y="384" text-anchor="middle">50</text>
+<text class="muted" x="380.0" y="384" text-anchor="middle">100</text>
+<text class="muted" x="538.0" y="384" text-anchor="middle">150</text>
+<text class="muted" x="696.0" y="384" text-anchor="middle">200</text>
+<line class="axis" x1="64" x2="696" y1="364" y2="364"/>
+<line class="axis" x1="64" x2="64" y1="52" y2="364"/>
+<text x="380.0" y="408" text-anchor="middle">Sugar GRN input rate (Hz)</text>
+<text x="16" y="208.0" text-anchor="middle" transform="rotate(-90 16 208.0)">MN9 rate (Hz)</text>
+<line class="level" x1="64.0" x2="64.0" y1="44" y2="364"/>
+<text class="levellabel" x="64.0" y="38" text-anchor="middle">L0: 0</text>
+<line class="level" x1="222.0" x2="222.0" y1="44" y2="364"/>
+<text class="levellabel" x="222.0" y="38" text-anchor="middle">L1: 50</text>
+<line class="level" x1="285.2" x2="285.2" y1="44" y2="364"/>
+<text class="levellabel" x="285.2" y="38" text-anchor="middle">L2: 70</text>
+<line class="level" x1="411.6" x2="411.6" y1="44" y2="364"/>
+<text class="levellabel" x="411.6" y="38" text-anchor="middle">L3: 110</text>
+<line class="level" x1="696.0" x2="696.0" y1="44" y2="364"/>
+<text class="levellabel" x="696.0" y="38" text-anchor="middle">L4: 200</text>
+<path class="series" d="M64.0,364.0 L95.6,364.0 L127.2,364.0 L158.8,363.5 L190.4,348.7 L222.0,312.4 L253.6,267.5 L285.2,237.0 L316.8,215.1 L348.4,196.9 L380.0,183.9 L411.6,175.2 L443.2,169.5 L474.8,160.1 L506.4,152.7 L538.0,145.7 L569.6,139.4 L601.2,136.8 L632.8,133.6 L664.4,122.1 L696.0,117.8"/>
+<line class="err" x1="64.0" x2="64.0" y1="364.0" y2="364.0"/>
+<circle class="dot" cx="64.0" cy="364.0" r="3"/>
+<line class="err" x1="95.6" x2="95.6" y1="364.0" y2="364.0"/>
+<circle class="dot" cx="95.6" cy="364.0" r="3"/>
+<line class="err" x1="127.2" x2="127.2" y1="364.0" y2="364.0"/>
+<circle class="dot" cx="127.2" cy="364.0" r="3"/>
+<line class="err" x1="158.8" x2="158.8" y1="363.7" y2="363.3"/>
+<circle class="dot" cx="158.8" cy="363.5" r="3"/>
+<line class="err" x1="190.4" x2="190.4" y1="350.5" y2="346.8"/>
+<circle class="dot" cx="190.4" cy="348.7" r="3"/>
+<line class="err" x1="222.0" x2="222.0" y1="315.3" y2="309.6"/>
+<circle class="dot" cx="222.0" cy="312.4" r="3"/>
+<line class="err" x1="253.6" x2="253.6" y1="270.1" y2="264.8"/>
+<circle class="dot" cx="253.6" cy="267.5" r="3"/>
+<line class="err" x1="285.2" x2="285.2" y1="239.3" y2="234.8"/>
+<circle class="dot" cx="285.2" cy="237.0" r="3"/>
+<line class="err" x1="316.8" x2="316.8" y1="217.8" y2="212.4"/>
+<circle class="dot" cx="316.8" cy="215.1" r="3"/>
+<line class="err" x1="348.4" x2="348.4" y1="199.2" y2="194.6"/>
+<circle class="dot" cx="348.4" cy="196.9" r="3"/>
+<line class="err" x1="380.0" x2="380.0" y1="185.7" y2="182.1"/>
+<circle class="dot" cx="380.0" cy="183.9" r="3"/>
+<line class="err" x1="411.6" x2="411.6" y1="178.5" y2="172.0"/>
+<circle class="dot" cx="411.6" cy="175.2" r="3"/>
+<line class="err" x1="443.2" x2="443.2" y1="172.0" y2="167.0"/>
+<circle class="dot" cx="443.2" cy="169.5" r="3"/>
+<line class="err" x1="474.8" x2="474.8" y1="162.0" y2="158.1"/>
+<circle class="dot" cx="474.8" cy="160.1" r="3"/>
+<line class="err" x1="506.4" x2="506.4" y1="155.0" y2="150.5"/>
+<circle class="dot" cx="506.4" cy="152.7" r="3"/>
+<line class="err" x1="538.0" x2="538.0" y1="147.5" y2="143.8"/>
+<circle class="dot" cx="538.0" cy="145.7" r="3"/>
+<line class="err" x1="569.6" x2="569.6" y1="142.0" y2="136.7"/>
+<circle class="dot" cx="569.6" cy="139.4" r="3"/>
+<line class="err" x1="601.2" x2="601.2" y1="139.4" y2="134.3"/>
+<circle class="dot" cx="601.2" cy="136.8" r="3"/>
+<line class="err" x1="632.8" x2="632.8" y1="135.8" y2="131.5"/>
+<circle class="dot" cx="632.8" cy="133.6" r="3"/>
+<line class="err" x1="664.4" x2="664.4" y1="124.2" y2="120.0"/>
+<circle class="dot" cx="664.4" cy="122.1" r="3"/>
+<line class="err" x1="696.0" x2="696.0" y1="119.7" y2="115.8"/>
+<circle class="dot" cx="696.0" cy="117.8" r="3"/>
+</svg>
