@@ -3,6 +3,12 @@
  * share it; fly_engine_step() runs the same phases in sequence. */
 #include <string.h>
 
+/* The Arduino toolchain builds with -Os, which stops inlining the integrate helpers and unrolls nothing; the
+ * step loop is the whole workload, so ask GCC for speed here. (Clang ignores the pragma and is built -O2.) */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("O2")
+#endif
+
 #include "fly_engine.h"
 #include "fly_math.h"
 
