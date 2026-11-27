@@ -176,13 +176,25 @@ def _round10(x):
     return int(math.floor(x / 10 + 0.5) * 10)
 
 
+LEVELS_RULE = ("level 0 = 0, level 4 = 200 Hz; levels 1, 2, 3 = sugar rates where mean MN9 reaches 25%, 50%, 75% of its mean "
+               "at 200 Hz (first crossing, linear interpolation between neighbouring tested rates), rounded to the nearest 10 Hz")
+
+
+def _crossing(rates, means, target):
+    for (lo, m_lo), (hi, m_hi) in zip(zip(rates, means), zip(rates[1:], means[1:])):
+        if m_lo < target <= m_hi:
+            return lo + (hi - lo) * (target - m_lo) / (m_hi - m_lo)
+    raise RuntimeError(f"dose-response never reaches {target}")
+
+
 def taste_levels(dose):
     """dose: {sugar_hz: summary}. Level rule from SPEC section 5."""
-    positive = [hz for hz in sorted(dose) if dose[hz]["mn9_hz_mean"] > 0]
-    if not positive:
-        raise RuntimeError("no tested sugar rate drives MN9")
-    first, top = positive[0], DOSE_RATES[-1]
-    return [0, first] + [_round10(first + (top - first) * k / 3) for k in (1, 2)] + [top]
+    rates = sorted(dose)
+    means = [dose[hz]["mn9_hz_mean"] for hz in rates]
+    top = means[-1]
+    if rates[-1] != DOSE_RATES[-1] or top <= 0:
+        raise RuntimeError("200 Hz sugar does not drive MN9")
+    return [0] + [_round10(_crossing(rates, means, f * top)) for f in (0.25, 0.5, 0.75)] + [rates[-1]]
 
 
 def _save(name, obj):
@@ -228,7 +240,10 @@ def stage_dose(n_jobs):
 
 
 def stage_grid(n_jobs):
-    levels = _load("dose.json")["levels"]
+    dose_raw = _load("dose.json")
+    levels = taste_levels({int(k): v for k, v in dose_raw["dose"].items()})
+    _save("dose.json", dict(dose_raw, levels=levels))
+    print("LEVELS:", levels, flush=True)
     wall = _run_all("grid", _tasks(_grid_conds(levels)), n_jobs)
     grid = _conditions("grid", _grid_conds(levels), mn9_index())
     _save("grid.json", {"wall_s_this_invocation": wall, "levels": levels, "grid": grid})
@@ -267,7 +282,7 @@ def stage_write():
         "seeds": {"dose": f"{DOSE_SEED_BASE} + 100 * (sugar_hz // 10) + trial", "grid": f"{GRID_SEED_BASE} + 100 * (5 * sugar_level + bitter_level) + trial", "trial": "0..29"},
         "dose_response_sugar_hz_bitter_0": {k: _strip(v) for k, v in dose_raw["dose"].items()},
         "levels_hz": levels,
-        "levels_rule": "level 0 = 0; level 1 = smallest tested sugar rate with mean MN9 rate > 0; levels 2..4 evenly spaced from level 1 to 200 Hz, rounded to nearest 10 Hz",
+        "levels_rule": LEVELS_RULE,
         "grid": {k: _strip(v) | {"active_flywire_ids": sorted(int(ids[i]) for i in v["active_neurons"])}
                  for k, v in grid_raw["grid"].items()},
         "union_size": len(union),
