@@ -4,8 +4,7 @@
 
 Baseline schema (pipeline/baseline.py `stage_write`): `levels_hz` (5), `grid["<sugar_level>,<bitter_level>"]`
 with `mn9_hz_mean`, `mn9_hz_sem`, `mn9_hz_trials` (30), `n_active_neurons`, plus `union_flywire_ids`.
-Per-cell active sets are not in baseline.json (they stay in results/raw), so Jaccard here is
-per cell only if `brian_active_ids` is passed, else golden's per-cell active set against the Brian2 union.
+Jaccard uses each cell's `active_flywire_ids` when present, else the Brian2 union (flagged in the output).
 """
 import argparse
 import json
@@ -56,15 +55,16 @@ def compare_cell(brian: dict, golden_rates, golden_active_ids, brian_active_ids)
 def compare(baseline: dict, golden_cells: dict, brian_active_ids: dict | None = None) -> dict:
     """golden_cells[key] = {"rates": [30 MN9 Hz], "active_ids": [FlyWire ids]}; key as in baseline["grid"]."""
     union = baseline["union_flywire_ids"]
-    cells = {key: compare_cell(baseline["grid"][key], g["rates"], g["active_ids"],
-                               (brian_active_ids or {}).get(key, union))
+    per_cell = brian_active_ids or {k: v["active_flywire_ids"] for k, v in baseline["grid"].items()
+                                    if "active_flywire_ids" in v}
+    cells = {key: compare_cell(baseline["grid"][key], g["rates"], g["active_ids"], per_cell.get(key, union))
              for key, g in golden_cells.items()}
     z = [c["combined_se_distance"] for c in cells.values()]
     return {"cells": cells, "n_cells": len(cells),
             "n_within_2se": sum(c["within_2se"] for c in cells.values()),
             "n_within_3p1se_bonferroni": sum(c["within_3p1se_bonferroni"] for c in cells.values()),
             "max_se_distance": max(z) if z else None,
-            "jaccard_is_per_cell_brian_set": brian_active_ids is not None,
+            "jaccard_is_per_cell_brian_set": all(k in per_cell for k in golden_cells),
             "note": "A perfect model is expected to fail about 1 of 25 cells at 2 SE by chance."}
 
 
