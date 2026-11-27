@@ -6,6 +6,7 @@
 Workers fork after the 14.7M-connection network is built, so they share it copy-on-write.
 """
 import argparse
+import hashlib
 import json
 import multiprocessing as mp
 import random
@@ -67,7 +68,8 @@ def _count_grid(job):
 
 
 def _count_script(script):
-    return script, _cached("script_%d_%d" % (script["seed"], script["steps"]), lambda: _run_script(script))
+    digest = hashlib.sha256(json.dumps(script, sort_keys=True).encode()).hexdigest()[:16]  # covers the levels
+    return script, _cached(f"script_{script['seed']}_{script['steps']}_{digest}", lambda: _run_script(script))
 
 
 def switching_scripts(count: int, levels, steps: int, seed_base: int):

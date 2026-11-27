@@ -61,6 +61,8 @@ def compare(baseline: dict, golden_cells: dict, brian_active_ids: dict | None = 
              for key, g in golden_cells.items()}
     z = [c["combined_se_distance"] for c in cells.values()]
     return {"cells": cells, "n_cells": len(cells),
+            "gate": "3.1 SE (Bonferroni, chosen by the user); 2 SE is reported alongside",
+            "pass": all(c["within_3p1se_bonferroni"] for c in cells.values()),
             "n_within_2se": sum(c["within_2se"] for c in cells.values()),
             "n_within_3p1se_bonferroni": sum(c["within_3p1se_bonferroni"] for c in cells.values()),
             "max_se_distance": max(z) if z else None,

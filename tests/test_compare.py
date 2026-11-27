@@ -34,6 +34,7 @@ class Compare(unittest.TestCase):
         self.assertAlmostEqual(cell["jaccard"], 2 / 3)  # per-cell Brian2 set {1,2,3}
         self.assertAlmostEqual(out["cells"]["4,0"]["jaccard"], 1.0)  # no per-cell set: falls back to union
         self.assertTrue(out["cells"]["4,0"]["within_2se"])
+        self.assertTrue(out["pass"])
         self.assertEqual((out["n_within_2se"], out["n_within_3p1se_bonferroni"]), (1, 2))
 
 
