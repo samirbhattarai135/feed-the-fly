@@ -11597,6 +11597,31 @@
    "n_spikes_restore": 9128
   }
  ],
+ "w_reset_check": {
+  "tiny_network": {
+   "n_synapses": 1,
+   "n_spikes_in_50ms": 1,
+   "syn_w_identical_before_after": true,
+   "w_is_neurongroup_variable": false,
+   "reset_abstract_code": "v = v_rst; w = 0; g = 0 * mV",
+   "reset_compiled_w_lines": [
+    "cdef int64_t w",
+    "w = 0"
+   ]
+  },
+  "full_model_200hz_sugar_50ms": {
+   "n_synapses": 14687178,
+   "n_spikes_in_50ms": 660,
+   "syn_w_identical_before_after": true,
+   "w_is_neurongroup_variable": false,
+   "reset_abstract_code": "v = v_rst; w = 0; g = 0 * mV",
+   "reset_compiled_w_lines": [
+    "cdef int64_t w",
+    "w = 0"
+   ]
+  },
+  "conclusion": "`w = 0` in the reset compiles to a local temporary (cdef int64_t w; w = 0) that is never stored; no NeuronGroup or Synapses array is written, so it is a no-op."
+ },
  "reproducibility": {
   "rule": "trial = fresh process per condition; build once; for each trial: restore, seed(seed), run",
   "note": "Seeds are not reproducible across different process histories in Brian2 2.11 (evidence: results/raw/equivalence_mixed_process_FIRST_ATTEMPT.json); the fresh-process-per-condition rule removes the dependence.",
