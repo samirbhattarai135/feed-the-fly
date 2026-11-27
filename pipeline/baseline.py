@@ -272,8 +272,9 @@ def stage_write():
                  for k, v in grid_raw["grid"].items()},
         "union_size": len(union),
         "union_flywire_ids": [int(ids[i]) for i in union],
-        "wall_clock_s": {"summed_worker_seconds": stage_seconds,
-                         "note": "elapsed time of the final invocation per stage is in raw/*.json; runs were resumable"},
+        "wall_clock_s": {"elapsed_dose": dose_raw["wall_s_this_invocation"], "elapsed_grid": grid_raw["wall_s_this_invocation"],
+                         "summed_worker_seconds": stage_seconds, "n_workers": 2,
+                         "note": "each stage ran in a single uninterrupted invocation on 2 workers on a loaded 8 GB Mac"},
         "rebuild_vs_store_restore": _load("equivalence.json"),
         "reproducibility": {
             "rule": "trial = fresh process per condition; build once; for each trial: restore, seed(seed), run",
