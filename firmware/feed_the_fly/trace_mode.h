@@ -1,4 +1,4 @@
-// Serial command mode at 921600 baud: bit-exactness trace and benchmark.
+// Serial command mode at 115200 baud: bit-exactness trace and benchmark.
 //
 //   PING                            -> FTF 1 <connectome version> <sha256> N=<neurons>
 //   RUN <seed> <steps> <n_events>   then n lines "E <t> <sugar_hz> <bitter_hz>"

@@ -9,6 +9,7 @@
 
 static Adafruit_SSD1306 oled(kOledWidth, kOledHeight, &Wire, -1, kI2cClockHz, kI2cClockHz);
 static Raster raster;
+static bool is_oled_ready = false;  // the Adafruit buffer exists only after a successful begin()
 
 constexpr int kFlyX = 0;
 constexpr int kFlyY = (kPanelHeight - kFlyHeight) / 2;
@@ -26,6 +27,7 @@ bool display_begin() {
     if (!oled.begin(SSD1306_SWITCHCAPVCC, kOledAddress)) return false;
     oled.clearDisplay();
     oled.display();
+    is_oled_ready = true;
     return true;
 }
 
@@ -51,6 +53,7 @@ static void draw_status(const Snapshot &snapshot) {
 }
 
 void display_render(const Snapshot &snapshot) {
+    if (!is_oled_ready) return;
     raster.push(snapshot.raster_bits);
     oled.clearDisplay();
     draw_fly(snapshot.mn9_rate_hz);

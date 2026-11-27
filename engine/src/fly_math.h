@@ -49,4 +49,28 @@ static inline uint32_t fly_crc32_update(uint32_t crc, const uint8_t *data, size_
     return ~crc;
 }
 
+/* 32x32 -> 64 multiply; lets GCC on Xtensa emit mull/mulsh instead of a __muldi3 call. */
+static inline int64_t fly_mul32(int32_t a, int32_t b) { return (int64_t)a * (int64_t)b; }
+
+/* Integrate without a 64-bit carry chain. With A = 2^30 - E, rshift30(v * A + g * C) is exactly
+ * v + rshift30(g * C - v * E): adding v * 2^30 never changes the rounding. Coefficients below 2^29 can
+ * be pre-multiplied by 4, and then, for a product p = x * k (k4 = 4k, 0 <= |k| < 2^29):
+ *   mulsh(x, k4) = floor(p / 2^30)            the integer part, one multiply
+ *   mull(x, k4) >> 2 = p mod 2^30             the fraction, one multiply and one shift
+ * so the sum of two products is   hi_a + hi_b + ((frac_a + frac_b + 2^29) >> 30)   (the fractions add to
+ * less than 3 * 2^30, so they fit uint32). On Xtensa this is about 20 instructions and no branch. */
+static inline int32_t fly_prod_hi(int32_t x, int32_t k4) { return (int32_t)(((int64_t)x * k4) >> 32); }
+static inline uint32_t fly_prod_lo(int32_t x, int32_t k4) { return (uint32_t)((int64_t)x * k4); }
+
+/* rshift30(g * C - v * E), given C4 = 4C and E4N = -4E; result is mod 2^32 (caller adds v). */
+static inline uint32_t fly_dv(int32_t v, int32_t g, int32_t c4, int32_t e4n) {
+    const uint32_t frac = (fly_prod_lo(g, c4) >> 2) + (fly_prod_lo(v, e4n) >> 2) + (1u << 29);
+    return (uint32_t)fly_prod_hi(g, c4) + (uint32_t)fly_prod_hi(v, e4n) + (frac >> 30);
+}
+
+/* rshift30(-g * F), given F4N = -4F; result is mod 2^32 (caller adds g). */
+static inline uint32_t fly_dg(int32_t g, int32_t f4n) {
+    return (uint32_t)fly_prod_hi(g, f4n) + (fly_prod_lo(g, f4n) >> 31);
+}
+
 #endif

@@ -26,5 +26,45 @@
     "sugar200_steps_per_s_before": "230k-238k",
     "sugar200_steps_per_s_after": "169k-355k (noisy, no regression in best runs)"
   },
-  "xtensa_compile_check": "xtensa-esp32-elf-gcc 2601 -O2 -Wall -Wextra -Werror -S: warning-free, 0 __muldi3 calls; mull/mulsh used. Only __udivdi3 is in fly_engine_set_input_hz (p_from_hz), not the step loop."
+  "xtensa_compile_check": "xtensa-esp32-elf-gcc 2601 -O2 -Wall -Wextra -Werror -S: warning-free, 0 __muldi3 calls; mull/mulsh used. Only __udivdi3 is in fly_engine_set_input_hz (p_from_hz), not the step loop.",
+  "device": {
+    "board": "ESP32-WROOM-32 at 240 MHz, arduino-cli esp32 core (xtensa-esp-elf gcc 14.2, tools 2601), connectome v630 sha 3210cbba1d62... N=534 (provisional)",
+    "bench_before": {
+      "engine": "mul32 + zero-skip + gate (89acb62)",
+      "silent_steps_per_s": 16535,
+      "sugar_max_steps_per_s": 4751,
+      "sugar_max_duty_pct": 210
+    },
+    "bench_after": {
+      "engine": "carry-free integrate + wrapping delivery",
+      "silent_steps_per_s": 16876,
+      "sugar_max_steps_per_s": 6535,
+      "sugar_max_duty_pct": 153
+    },
+    "cycles_per_step_sugar200_before": {
+      "total": 48061,
+      "integrate": 30922,
+      "deliver": 15569,
+      "input": 1279,
+      "tail": 229
+    },
+    "cycles_per_step_sugar200_after": {
+      "total": 36487,
+      "integrate": 27436,
+      "deliver": 7648,
+      "input": 1141,
+      "tail": 195
+    },
+    "cycles_per_step_silent": {
+      "total": 10531,
+      "integrate_loop_overhead": 9131,
+      "input": 1245
+    },
+    "hypotheses": {
+      "dram_tables": "measured (heap copy): deliver 15.2k -> 12.2k cycles (about -3k of 48k). Needs ~108 KB heap; static DRAM overflows (dram0_0_seg). Not applied: needs a caller-owned buffer.",
+      "iram": "no change measured (function placed in .iram1, confirmed by nm). Not applied.",
+      "zero_skip_rounding": "refuted: under sugar 200 Hz an average 494 of 534 neurons are nonzero, none are stuck rounding residue (g==0 and |v|<=120: 0.0). A round-toward-zero SPEC change would skip essentially nothing."
+    },
+    "microbench": "mull/mulsh/muluh 1.4 cycles independent, 2.3 dependent; add 1.35. Integrate loop alone 38 cycles/neuron in isolation (about 33 instructions); manual 2-neuron interleave was slower (43.5)."
+  }
 }

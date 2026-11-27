@@ -11,7 +11,7 @@ import time
 
 import serial
 
-BAUD = 921600
+BAUD = 115200
 HANDSHAKE_SECONDS = 15  # opening the port resets the board; it needs time to boot
 LINE_TIMEOUT_SECONDS = 60  # longest silence tolerated mid-trace
 

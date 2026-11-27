@@ -51,6 +51,25 @@ int main(void) {
     uint32_t c = fly_crc32_update(0, (const uint8_t *)"1234", 4);
     CHECK(fly_crc32_update(c, (const uint8_t *)"56789", 5) == 0xCBF43926u);
 
+    /* the carry-free integrate must equal the plain int64 formulation over the whole int32 range */
+    uint32_t rng = 12345;
+    for (int n = 0; n < 2000000; n++) {
+        int32_t v = (int32_t)fly_xorshift32(&rng), g = (int32_t)fly_xorshift32(&rng);
+        if (n % 4 == 1) v = (n & 8) ? INT32_MAX : INT32_MIN;
+        if (n % 4 == 2) g = (n & 8) ? INT32_MAX : INT32_MIN;
+        if (n % 4 == 3) { v >>= 16; g >>= 20; }
+        const int32_t e = (int32_t)(fly_xorshift32(&rng) & 0x1FFFFFFF);         /* E = 1 - A_M */
+        const int32_t f = (int32_t)(fly_xorshift32(&rng) & 0x1FFFFFFF);         /* F = 1 - A_S */
+        int32_t c = (int32_t)(fly_xorshift32(&rng) & 0x1FFFFFFF);
+        if (c > (1 << 30) - 1 - ((1 << 30) - e)) c = (1 << 30) - 1 - ((1 << 30) - e); /* keep A_M + C < 1 */
+        if (c < 0) c = 0;
+        const int32_t am = (1 << 30) - e, as = (1 << 30) - f;
+        const int32_t v_new = (int32_t)((uint32_t)v + fly_dv(v, g, 4 * c, -4 * e));
+        const int32_t g_new = (int32_t)((uint32_t)g + fly_dg(g, -4 * f));
+        if (v_new != fly_sat32(fly_rshift30((int64_t)v * am + (int64_t)g * c))) { failures++; printf("FAIL v n=%d\n", n); break; }
+        if (g_new != fly_sat32(fly_rshift30((int64_t)g * as))) { failures++; printf("FAIL g n=%d\n", n); break; }
+    }
+
     printf(failures ? "%d FAILED\n" : "all unit tests passed\n", failures);
     return failures != 0;
 }
