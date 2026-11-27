@@ -20,22 +20,67 @@ band is part of this two-colour SSD1306 module, not a drawing.
 
 ## How it works
 
-```
-FlyWire v630 -> Brian2 baseline -> fixed-point golden model -> 573-neuron extraction -> C engine -> dual-core ESP32
-```
+An interactive version of this section, with sliders and clickable diagrams, is in
+[`docs/architecture.html`](docs/architecture.html). Download it and open it in a browser; it works
+offline. The figures below are static copies made by `tools/export_figures.py`.
+
+### Taste in, tongue out
+
+A fly tastes with gustatory receptor neurons (GRNs). Sugar GRNs drive a few hundred neurons that end at
+MN9, the motor neuron that pushes out the proboscis (the fly's tongue). Bitter GRNs suppress it. The
+device runs that circuit and shows the MN9 firing rate as tongue length and buzzer clicks.
+
+![21 sugar and 21 bitter taste neurons feed 530 interneurons that drive MN9](docs/img/idea.svg)
+
+### From a brain map to a chip
+
+The laptop builds the circuit and proves it correct; the ESP32 only runs it.
+
+![Pipeline: FlyWire v630, Brian2 baseline, golden model, extraction, C engine, ESP32](docs/img/pipeline.svg)
 
 1. **Source model.** Shiu et al. 2024: leaky integrate-and-fire neurons on the FlyWire v630 connectome,
    run in Brian2 with the 21 sugar and 21 bitter taste neurons as Poisson inputs.
-2. **Golden model.** `pipeline/golden.py` reimplements the neuron in integer arithmetic (Q16.16 voltages,
+2. **Brian2 baseline.** `pipeline/baseline.py` runs that model in floating point on all 127,400 neurons,
+   with fixed seeds: a sugar dose-response and a 5 x 5 sugar x bitter grid, 30 trials each.
+3. **Golden model.** `pipeline/golden.py` reimplements the neuron in integer arithmetic (Q16.16 voltages,
    Q2.30 decay coefficients, one xorshift32 stream per input neuron). `docs/SPEC.md` defines it down to
    the rounding.
-3. **Extraction.** The golden model runs on the whole 127k-neuron brain. Every neuron that ever spikes
-   under the test stimuli, plus the 42 inputs, becomes the circuit the device runs.
-4. **C engine.** `engine/` is plain C11, no allocation, no globals. A generated header holds the
+4. **Extraction.** The golden model runs on the whole brain. Every neuron that ever spikes under the test
+   stimuli, plus the 42 inputs, becomes the circuit the device runs. A neuron that never spikes sends
+   nothing, so leaving it out changes nothing.
+5. **C engine.** `engine/` is plain C11, no allocation, no globals. A generated header holds the
    connectome as CSR tables. The same file builds on the host for tests and on the ESP32.
-5. **Two cores.** The neuron range is split between both cores, each with its own spike ring. A catch-up
-   loop keeps 1 ms of fly time per 1 ms of wall time. A lower-priority UI task redraws the screen every
-   40 ms; its achieved frame rate under full brain load has not been measured.
+6. **ESP32.** Both cores step the circuit in real time; buttons set the taste rates; the OLED and buzzer
+   show MN9.
+
+### One neuron
+
+Each neuron has two numbers: `v`, the voltage above rest, and `g`, the synaptic input. An input spike adds
+to `g`, `g` pushes `v` up, and both leak back to zero. Above 7 mV the neuron spikes, resets to 0 and
+ignores all input for 2.1 ms. The plot is the real fixed-point update with the real constants: orange is
+`v`, purple is `g`, the dashed line is the threshold, grey bands are the rest after each spike.
+
+![Voltage and input of one neuron over 40 ms, with three spikes](docs/img/neuron.svg)
+
+### One step of the whole circuit
+
+Every 0.1 ms all 573 neurons advance together, in the same phase order as Brian2. A spike reaches its
+targets 18 steps (1.8 ms) later through a ring of 18 spike lists. Each taste neuron draws one random number
+per step from its own `xorshift32` stream, so the same seed gives the same spikes on the laptop and on
+the chip.
+
+![The five phases of one step: integrate, threshold, deliver, taste input, reset](docs/img/step_phases.svg)
+
+### Two cores, one step
+
+One core managed 4,751 steps/s under maximum sugar; real time needs 10,000. The engine now splits the
+neurons, not the time: core 1 owns the lower 48% (with all 42 taste neurons), core 0 the rest. Within a
+step each core writes only its own neurons, and the only wait is that a core may not start step `t`
+until the other has finished step `t - 4`. The spikes are bit-identical to the one-core result. A
+lower-priority UI task redraws the screen every 40 ms; its frame rate under full brain load has not been
+measured. The figure is a schematic, not to scale.
+
+![Two-core timeline: part 0 on core 1, part 1 on core 0, UI task in the gaps](docs/img/two_cores.svg)
 
 ## Results
 
@@ -155,9 +200,24 @@ Brian2 dose-response, MN9 rate against sugar rate with bitter at 0, with the fiv
 
 ![MN9 rate against sugar rate](docs/dose_response.svg)
 
+Brian2 mean MN9 rate over the 5 x 5 taste grid (rows: sugar, columns: bitter). The golden model's
+values and the per-cell differences are in the table above.
+
+![Brian2 MN9 rate over the sugar x bitter grid](docs/img/grid_brian2.svg)
+
+<p>
+<img src="docs/img/esp32_speed.svg" width="49%" alt="ESP32 steps per second: no taste 25,483, max sugar 14,117, max bitter 18,188, both max 14,849; real time is 10,000">
+<img src="docs/img/speed_history.svg" width="49%" alt="Max-sugar speed history from 4,751 to 14,117 steps per second">
+</p>
+
+Left: ESP32 speed on the final circuit; the dashed line is real time. Right: how the max-sugar speed
+grew. The first five bars were measured on the 534-neuron draft circuit, the last on the final 573.
+
 ## Verification
 
-The layers are defined in `docs/SPEC.md` section 7a.
+The layers are defined in `docs/SPEC.md` section 7a. Exact checks come first, statistical checks after.
+
+![Four checks: C engine on laptop and on ESP32 equal golden bit for bit; golden matches Brian2; the 573 neurons match the full brain](docs/img/verification.svg)
 
 1. **Host bit-exactness.** The C engine and the Python golden model print the same spike list on every
    step and the same CRC-32 of the full neuron state, for every script in `tests/scripts/`.
@@ -231,10 +291,11 @@ docstrings. The ESP32 benchmark and trace capture need a board and are not part 
 | Path | What |
 |---|---|
 | `docs/SPEC.md` | the neuron arithmetic, shared by the Python golden model and the C engine |
+| `docs/architecture.html` | interactive architecture page (offline, no network); `docs/img/` holds its figures as SVG |
 | `pipeline/` | Python: data fetch, Brian2 baseline, golden model, extraction, code generation, comparison |
 | `engine/` | plain C11 engine laid out as an Arduino library, with the generated connectome |
 | `firmware/feed_the_fly/` | ESP32 sketch: buttons, OLED, buzzer, tasks |
-| `tools/` | serial trace capture, README and plot generators |
+| `tools/` | serial trace capture, README, plot and figure generators |
 | `tests/` | host differential tests, comparison and membership checks, README freshness |
 | `results/` | every number this project quotes, one JSON file per milestone |
 
