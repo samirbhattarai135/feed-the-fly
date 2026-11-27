@@ -38,4 +38,8 @@ Levels snapshot_ui_get_levels();
 // Brain's last published duty cycle, for the benchmark report.
 uint16_t snapshot_duty_permille();
 
+
+// Brain's dropped fly milliseconds so far.
+uint32_t snapshot_dropped_ms();
+
 #endif

@@ -30,6 +30,9 @@ constexpr float kRateTauMs = 100.0f;           // MN9 rate smoothing
 constexpr int kBrainCore = 1;
 constexpr int kBrainPriority = 3;              // above loopTask (1), below the kernel tasks
 constexpr uint32_t kBrainStackBytes = 16384;
+constexpr int kHelperCore = 0;                 // part 1 of every step; shares core 0 with the UI
+constexpr int kHelperPriority = 4;             // above the brain and the UI: the brain core waits for it each step
+constexpr uint32_t kHelperStackBytes = 6144;   // deliver_exact keeps a 2 KB sum array on the stack
 
 // UI task.
 constexpr uint32_t kFramePeriodMs = 40;        // 25 fps

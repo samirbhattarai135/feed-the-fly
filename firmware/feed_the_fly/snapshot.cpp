@@ -52,3 +52,10 @@ uint16_t snapshot_duty_permille() {
     portEXIT_CRITICAL(&lock);
     return duty;
 }
+
+uint32_t snapshot_dropped_ms() {
+    portENTER_CRITICAL(&lock);
+    const uint32_t dropped = shared.dropped_ms;
+    portEXIT_CRITICAL(&lock);
+    return dropped;
+}
