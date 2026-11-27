@@ -14,10 +14,12 @@ extern "C" {
 /* The neurons are split into FLY_N_PARTS contiguous index ranges; part p owns [lo(p), lo(p + 1)).
  * Within a step each part only writes its own neurons, which is what lets two cores share one step. */
 #define FLY_N_PARTS 2
-/* First neuron of part 1. Part 0 must own every input neuron. Tunable: on the ESP32 the core running part 1
- * is about 20% slower, so part 0 gets a little more than half. */
+
+/* First neuron of part 1 (part 0 must own every input neuron). Part 0 runs on the ESP32's brain core, which
+ * also does the input draws, the serial loop and the readout, so it gets slightly under half the neurons:
+ * 48% measured best on the 573-neuron circuit (steps/s at sugar_max: 51% 13.6k, 48% 14.1k, 45% 13.4k). */
 #ifndef FLY_PART_SPLIT
-#define FLY_PART_SPLIT (FLY_N_NEURONS * 56 / 100 > FLY_N_INPUTS ? FLY_N_NEURONS * 56 / 100 : FLY_N_INPUTS)
+#define FLY_PART_SPLIT (FLY_N_NEURONS * 48 / 100 > FLY_N_INPUTS ? FLY_N_NEURONS * 48 / 100 : FLY_N_INPUTS)
 #endif
 
 /* A part may run up to FLY_SKEW_STEPS - 1 steps ahead of the other, which lets uneven work (a burst of
