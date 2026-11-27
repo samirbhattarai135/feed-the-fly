@@ -1,13 +1,40 @@
 /* Fixed-point LIF engine; arithmetic defined in docs/SPEC.md sections 2 to 4 and 7.
- * C11, no malloc, no globals. step() uses about FLY_N_NEURONS * 10 bytes of stack. */
+ * C11, no malloc, no globals. The step is split into per-part phases (see fly_engine.h) so two cores can
+ * share it; fly_engine_step() runs the same phases in sequence. */
 #include <string.h>
 
 #include "fly_engine.h"
 #include "fly_math.h"
 
+_Static_assert(FLY_PART_SPLIT >= FLY_N_INPUTS, "part 0 owns every input neuron, so it draws all the random numbers");
+
+#define MAX_PART_SIZE (FLY_PART_SPLIT > FLY_N_NEURONS - FLY_PART_SPLIT ? FLY_PART_SPLIT : FLY_N_NEURONS - FLY_PART_SPLIT)
+static inline uint16_t part_lo(unsigned part) { return part ? FLY_PART_SPLIT : 0; }
+static inline uint16_t part_hi(unsigned part) { return part ? FLY_N_NEURONS : FLY_PART_SPLIT; }
+
 void fly_engine_init(fly_engine *e, uint32_t seed) {
     memset(e, 0, sizeof *e);
     for (uint32_t k = 0; k < FLY_N_INPUTS; k++) e->rng[k] = fly_input_seed(seed, k);
+    memcpy(e->row_ptr, fly_row_ptr, sizeof e->row_ptr);
+    e->col = fly_col;
+    e->count = fly_count;
+    /* Columns are ascending within a row (SPEC section 5), so each row's part-1 targets are a suffix. */
+    for (uint32_t i = 0; i < FLY_N_NEURONS; i++) {
+        uint32_t c = e->row_ptr[i];
+        while (c < e->row_ptr[i + 1] && fly_col[c] < FLY_PART_SPLIT) c++;
+        e->row_split[i] = c;
+    }
+}
+
+size_t fly_engine_ram_tables_bytes(void) { return (size_t)FLY_N_CONNECTIONS * (sizeof(uint16_t) + sizeof(int16_t)); }
+
+void fly_engine_use_ram_tables(fly_engine *e, void *buffer) {
+    uint16_t *col = (uint16_t *)buffer;
+    int16_t *count = (int16_t *)(col + FLY_N_CONNECTIONS);
+    memcpy(col, fly_col, sizeof fly_col);
+    memcpy(count, fly_count, sizeof fly_count);
+    e->col = col;
+    e->count = count;
 }
 
 void fly_engine_set_input_hz(fly_engine *e, uint16_t sugar_hz, uint16_t bitter_hz) {
@@ -28,11 +55,11 @@ _Static_assert((int64_t)FLY_A_M + FLY_C_VG <= (1 << 30) - 1, "v update could sat
 
 /* Steps 1 and 2: integrate, then threshold; both read the pre-delivery state, so one pass. Kept out of
  * line so the compiler keeps this loop's few live values in registers instead of spilling them. */
-__attribute__((noinline)) static uint16_t integrate_and_threshold(fly_engine *e, uint16_t *fired) {
+__attribute__((noinline)) static uint16_t integrate_and_threshold(fly_engine *e, uint16_t lo, uint16_t hi, uint16_t *fired) {
     uint16_t n_fired = 0;
     int32_t *const v_arr = e->v, *const g_arr = e->g;
 #pragma GCC unroll 4
-    for (int i = 0; i < FLY_N_NEURONS; i++) {
+    for (int i = lo; i < hi; i++) {
         int32_t v = v_arr[i], g = g_arr[i];
         if (__builtin_expect((v | g) == 0, 0)) {
             /* rshift30(0) == 0 and 0 <= V_TH, so integrating is a no-op. A refractory neuron always has
@@ -52,23 +79,32 @@ __attribute__((noinline)) static uint16_t integrate_and_threshold(fly_engine *e,
     return n_fired;
 }
 
-/* Step 3a: deliver the slot written D steps ago. Deliveries to a refractory target are discarded (SPEC 3a).
+/* Step 3a for the targets of one part: deliver the slot written D steps ago. Deliveries to a refractory
+ * target are discarded (SPEC 3a). `first(pre)` and `last(pre)` bound the part's slice of row `pre`.
  * Exact path: sums stay int64 until the single sat32 per target, so order does not matter. */
-__attribute__((noinline)) static void deliver_exact(fly_engine *e, uint32_t slot) {
-    int64_t sum[FLY_N_NEURONS] = {0};
+static inline uint32_t slice_begin(const fly_engine *e, unsigned part, uint16_t pre) {
+    return part ? e->row_split[pre] : e->row_ptr[pre];
+}
+static inline uint32_t slice_end(const fly_engine *e, unsigned part, uint16_t pre) {
+    return part ? e->row_ptr[pre + 1] : e->row_split[pre];
+}
+
+__attribute__((noinline)) static void deliver_exact(fly_engine *e, unsigned part, uint32_t slot) {
+    const uint16_t lo = part_lo(part);
+    int64_t sum[MAX_PART_SIZE] = {0};
     for (uint16_t s = 0; s < e->ring_len[slot]; s++) {
         const uint16_t pre = e->ring[slot][s];
-        for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++)
-            sum[fly_col[c]] += fly_mul32(fly_count[c], FLY_W_SYN);
+        for (uint32_t c = slice_begin(e, part, pre); c < slice_end(e, part, pre); c++)
+            sum[e->col[c] - lo] += fly_mul32(e->count[c], FLY_W_SYN);
     }
     /* Second walk applies each target's full sum once (later hits see the zeroed entry), so only
      * touched targets are visited. */
     for (uint16_t s = 0; s < e->ring_len[slot]; s++) {
         const uint16_t pre = e->ring[slot][s];
-        for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++) {
-            const uint16_t j = fly_col[c];
-            if (e->refractory_left[j] == 0) e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j]);
-            sum[j] = 0;
+        for (uint32_t c = slice_begin(e, part, pre); c < slice_end(e, part, pre); c++) {
+            const uint16_t j = e->col[c];
+            if (e->refractory_left[j] == 0) e->g[j] = fly_sat32((int64_t)e->g[j] + sum[j - lo]);
+            sum[j - lo] = 0;
         }
     }
 }
@@ -78,19 +114,19 @@ __attribute__((noinline)) static void deliver_exact(fly_engine *e, uint32_t slot
  * have fired: the result equals deliver_exact. If one did, undo every add (wrapping adds are exactly
  * reversible) and take the exact path. Overflow needs |g| near 2^31, so the undo is never seen in a
  * valid run; it is kept so the engine is exact for any int32 state. */
-static inline int32_t delivery_weight(uint32_t c) { return (int32_t)fly_count[c] * FLY_W_SYN; }
+static inline int32_t delivery_weight(const fly_engine *e, uint32_t c) { return (int32_t)e->count[c] * FLY_W_SYN; }
 
-__attribute__((noinline, unused)) static int deliver_wrapping(fly_engine *e, uint32_t slot) {
+__attribute__((noinline, unused)) static int deliver_wrapping(fly_engine *e, unsigned part, uint32_t slot) {
     int32_t *const g = e->g;
     const uint8_t *const r = e->refractory_left;
     const uint16_t n_pre = e->ring_len[slot];
     uint32_t overflow = 0;
     for (uint16_t s = 0; s < n_pre; s++) {
         const uint16_t pre = e->ring[slot][s];
-        for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++) {
-            const uint16_t j = fly_col[c];
+        for (uint32_t c = slice_begin(e, part, pre), c_end = slice_end(e, part, pre); c < c_end; c++) {
+            const uint16_t j = e->col[c];
             if (r[j] != 0) continue; /* refractory targets discard deliveries (SPEC 3a) */
-            const uint32_t before = (uint32_t)g[j], x = (uint32_t)delivery_weight(c), after = before + x;
+            const uint32_t before = (uint32_t)g[j], x = (uint32_t)delivery_weight(e, c), after = before + x;
             overflow |= (before ^ after) & (x ^ after);
             g[j] = (int32_t)after;
         }
@@ -98,48 +134,74 @@ __attribute__((noinline, unused)) static int deliver_wrapping(fly_engine *e, uin
     if ((overflow >> 31) == 0) return 1;
     for (uint16_t s = 0; s < n_pre; s++) {
         const uint16_t pre = e->ring[slot][s];
-        for (uint32_t c = fly_row_ptr[pre]; c < fly_row_ptr[pre + 1]; c++) {
-            const uint16_t j = fly_col[c];
-            if (r[j] == 0) g[j] = (int32_t)((uint32_t)g[j] - (uint32_t)delivery_weight(c));
+        for (uint32_t c = slice_begin(e, part, pre), c_end = slice_end(e, part, pre); c < c_end; c++) {
+            const uint16_t j = e->col[c];
+            if (r[j] == 0) g[j] = (int32_t)((uint32_t)g[j] - (uint32_t)delivery_weight(e, c));
         }
     }
     return 0;
 }
 
-static void deliver(fly_engine *e, uint32_t slot) {
+static void deliver(fly_engine *e, unsigned part, uint32_t slot) {
 #ifndef FLY_FORCE_EXACT_DELIVERY
-    if (deliver_wrapping(e, slot)) return;
+    if (deliver_wrapping(e, part, slot)) return;
 #endif
-    deliver_exact(e, slot);
+    deliver_exact(e, part, slot);
 }
 
-uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
-    uint16_t fired[FLY_N_NEURONS];
+void fly_engine_part_integrate(fly_engine *e, unsigned part, uint32_t step) {
+    const uint16_t lo = part_lo(part);
+    e->n_fired[step & 1][part] = integrate_and_threshold(e, lo, part_hi(part), e->fired + lo);
+}
 
-    const uint16_t n_fired = integrate_and_threshold(e, fired);
-    const uint32_t slot = e->step % FLY_DELAY_STEPS;
-
-    if (e->ring_len[slot]) deliver(e, slot);
+void fly_engine_part_deliver(fly_engine *e, unsigned part, uint32_t step) {
+    const uint32_t slot = step % FLY_DELAY_STEPS;
+    if (e->ring_len[slot]) deliver(e, part, slot);
 
     /* 3b: every input neuron draws every step, so streams stay aligned across rate changes. */
-    for (uint16_t k = 0; k < FLY_N_INPUTS; k++) {
-        const uint32_t p = k < FLY_N_SUGAR ? e->p_sugar : e->p_bitter;
-        if (fly_xorshift32(&e->rng[k]) < p) e->v[k] = fly_sat32((int64_t)e->v[k] + FLY_W_POI);
+    if (part == 0) {
+        for (uint16_t k = 0; k < FLY_N_INPUTS; k++) {
+            const uint32_t p = k < FLY_N_SUGAR ? e->p_sugar : e->p_bitter;
+            if (fly_xorshift32(&e->rng[k]) < p) e->v[k] = fly_sat32((int64_t)e->v[k] + FLY_W_POI);
+        }
     }
+}
 
-    /* 3c and 4: record this step's spikes, then reset them. */
-    memcpy(e->ring[slot], fired, n_fired * sizeof fired[0]);
-    e->ring_len[slot] = n_fired;
-    for (uint16_t s = 0; s < n_fired; s++) {
-        const uint16_t i = fired[s];
+void fly_engine_part_commit(fly_engine *e, unsigned part, uint32_t step) {
+    const uint32_t slot = step % FLY_DELAY_STEPS;
+    const uint16_t n = e->n_fired[step & 1][part];
+    const uint16_t *list = e->fired + part_lo(part);
+
+    /* 3c: the lists are concatenated in part order, which keeps the ring ascending. */
+    const uint16_t offset = part ? e->n_fired[step & 1][0] : 0;
+    memcpy(e->ring[slot] + offset, list, n * sizeof list[0]);
+    if (part == 0) {
+        e->ring_len[slot] = (uint16_t)(n + e->n_fired[step & 1][1]);
+        e->step = step + 1;
+    }
+    /* 4: reset this part's spikers. */
+    for (uint16_t s = 0; s < n; s++) {
+        const uint16_t i = list[s];
         e->v[i] = 0;
         e->g[i] = 0;
         e->refractory_left[i] = fly_refractory_steps[i];
     }
-    e->step++;
+}
 
+uint16_t fly_engine_spikes(const fly_engine *e, uint32_t step, const uint16_t **spiked) {
+    const uint32_t slot = step % FLY_DELAY_STEPS;
     *spiked = e->ring[slot];
-    return n_fired;
+    return e->ring_len[slot];
+}
+
+uint16_t fly_engine_step(fly_engine *e, const uint16_t **spiked) {
+    const uint32_t step = e->step;
+    for (unsigned part = 0; part < FLY_N_PARTS; part++) {
+        fly_engine_part_integrate(e, part, step);
+        fly_engine_part_deliver(e, part, step);
+    }
+    for (unsigned part = 0; part < FLY_N_PARTS; part++) fly_engine_part_commit(e, part, step);
+    return fly_engine_spikes(e, step, spiked);
 }
 
 static uint32_t crc_int32s(uint32_t crc, const int32_t *a, uint16_t n) {

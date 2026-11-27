@@ -5,6 +5,7 @@ its own temp dir with copies of the engine sources, so quoted includes cannot pi
 fly_connectome.h.
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -36,9 +37,10 @@ def event_args(script: dict) -> list[str]:
     return [f"{e['t']}:{e['sugar_hz']}:{e['bitter_hz']}" for e in events]
 
 
-def c_trace(exe: Path, script: dict) -> list[str]:
+def c_trace(exe: Path, script: dict, skew: bool = False) -> list[str]:
     cmd = [str(exe), str(script["seed"]), str(script["steps"]), *event_args(script)]
-    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.splitlines()
+    env = {**os.environ, "FLY_TRACE_SKEW": "1"} if skew else None
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, env=env).stdout.splitlines()
 
 
 def golden_trace(script_path: Path, fixture: Path | None) -> list[str]:
@@ -75,8 +77,10 @@ class _TraceBase:
         for path in SCRIPTS:
             with self.subTest(script=path.name):
                 script = json.loads(path.read_text())
-                diff = first_difference(c_trace(self.exe, script), golden_trace(path, self.fixture))
-                self.assertIsNone(diff, f"{path.name}: {diff}")
+                want = golden_trace(path, self.fixture)
+                for skew in (False, True):
+                    diff = first_difference(c_trace(self.exe, script, skew), want)
+                    self.assertIsNone(diff, f"{path.name} (part 0 one step ahead: {skew}): {diff}")
 
 
 @unittest.skipUnless((SRC / "fly_connectome.c").exists(), "generated connectome not present")
