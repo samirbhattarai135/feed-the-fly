@@ -56,27 +56,26 @@ _Static_assert((int64_t)FLY_A_M + FLY_C_VG <= (1 << 30) - 1, "v update could sat
 /* Steps 1 and 2: integrate, then threshold; both read the pre-delivery state, so one pass. Kept out of
  * line so the compiler keeps this loop's few live values in registers instead of spilling them. */
 __attribute__((noinline)) static uint16_t integrate_and_threshold(fly_engine *e, uint16_t lo, uint16_t hi, uint16_t *fired) {
-    uint16_t n_fired = 0;
-    int32_t *const v_arr = e->v, *const g_arr = e->g;
-#pragma GCC unroll 4
-    for (int i = lo; i < hi; i++) {
-        int32_t v = v_arr[i], g = g_arr[i];
+    int32_t *v_ptr = e->v + lo, *g_ptr = e->g + lo;
+    uint8_t *r_ptr = e->refractory_left + lo;
+    uint16_t *out = fired;
+    for (int i = lo; i != hi; i++, v_ptr++, g_ptr++, r_ptr++) {
+        int32_t v = *v_ptr, g = *g_ptr;
         if (__builtin_expect((v | g) == 0, 0)) {
             /* rshift30(0) == 0 and 0 <= V_TH, so integrating is a no-op. A refractory neuron always has
              * v == g == 0 (reset zeroes both, deliveries to it are discarded, only input neurons get
              * events and their refractory is 0), so only its countdown needs work. */
-            if (e->refractory_left[i] > 0) e->refractory_left[i]--;
+            if (*r_ptr > 0) (*r_ptr)--;
             continue;
         }
         __asm__("" : "+r"(v), "+r"(g)); /* keep the multiplies below the test; GCC hoists them otherwise */
         /* v != 0 or g != 0 implies refractory_left == 0, by the same invariant. */
         const int32_t v_new = (int32_t)((uint32_t)v + fly_dv(v, g, K_C4, K_E4N));
-        v_arr[i] = v_new;
-        const int32_t g_new = (int32_t)((uint32_t)g + fly_dg(g, K_F4N));
-        g_arr[i] = g_new;
-        if (__builtin_expect(v_new > FLY_V_TH, 0)) fired[n_fired++] = (uint16_t)i;
+        *v_ptr = v_new;
+        *g_ptr = (int32_t)((uint32_t)g + fly_dg(g, K_F4N));
+        if (__builtin_expect(v_new > FLY_V_TH, 0)) *out++ = (uint16_t)i;
     }
-    return n_fired;
+    return (uint16_t)(out - fired);
 }
 
 /* Step 3a for the targets of one part: deliver the slot written D steps ago. Deliveries to a refractory
