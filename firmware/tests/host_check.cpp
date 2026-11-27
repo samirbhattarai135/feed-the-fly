@@ -4,7 +4,7 @@
 #include <cstdio>
 
 #include "../feed_the_fly/rate_filter.h"
-#include "../feed_the_fly/tap.h"
+#include "../feed_the_fly/press.h"
 
 int main() {
     // Level cycling wraps and stays in range.
@@ -26,15 +26,17 @@ int main() {
     for (int ms = 0; ms < 2000; ++ms) filter.update(0, 1.0f, 100.0f);
     assert(filter.rate_hz < 0.01f);
 
-    // Tap detector: one tap per touch, hysteresis, noise does not trigger.
-    TapDetector tap;
-    tap.calibrate(60, 2, 4, 10);  // margin = max(8, 6) = 8: press below 52, release above 56
-    assert(tap.press_below == 52 && tap.release_above == 56);
-    assert(!tap.update(59) && !tap.update(54));
-    assert(tap.update(20));
-    assert(!tap.update(20) && !tap.update(55));  // still pressed, inside hysteresis band
-    assert(!tap.update(58));                     // released
-    assert(tap.update(10));                      // second tap
+    // Press detector: reports once, only after the pin stays LOW for stable_ms.
+    PressDetector press;
+    assert(!press.update(true, 1000, 20));    // first LOW sample, bounce not yet ruled out
+    assert(!press.update(false, 1005, 20));   // bounced back high: forgotten
+    assert(!press.update(true, 1010, 20));    // new LOW
+    assert(!press.update(true, 1029, 20));    // 19 ms: not yet
+    assert(press.update(true, 1030, 20));     // 20 ms: one press
+    assert(!press.update(true, 1500, 20));    // held: no repeat
+    assert(!press.update(false, 1600, 20));   // released
+    assert(!press.update(true, 2000, 20));
+    assert(press.update(true, 2040, 20));     // second press
     std::puts("host_check ok");
     return 0;
 }

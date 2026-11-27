@@ -5,13 +5,13 @@
 #include "config.h"
 #include "display.h"
 #include "snapshot.h"
-#include "touch.h"
+#include "buttons.h"
 
 static void ui_main(void *) {
     Levels levels = snapshot_ui_get_levels();
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
-        levels = touch_poll(levels);
+        levels = buttons_poll(levels);
         snapshot_ui_set_levels(levels);
         display_render(snapshot_ui_take());
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kFramePeriodMs));

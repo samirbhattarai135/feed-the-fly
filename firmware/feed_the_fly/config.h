@@ -4,11 +4,13 @@
 
 #include <stdint.h>
 
+#include "fly_connectome.h"
+
 // Pins (see WIRING.md).
 constexpr int kPinSda = 21;
 constexpr int kPinScl = 22;
-constexpr int kPinSugarTouch = 32;   // T9
-constexpr int kPinBitterTouch = 33;  // T8
+constexpr int kPinSugarButton = 32;   // to GND, INPUT_PULLUP
+constexpr int kPinBitterButton = 33;  // to GND, INPUT_PULLUP
 constexpr int kPinBuzzer = 25;
 constexpr int kPinBootButton = 0;
 
@@ -39,16 +41,15 @@ constexpr uint32_t kFramePeriodMs = 40;        // 25 fps
 constexpr int kUiCore = 0;
 constexpr uint32_t kUiStackBytes = 4096;
 
-// Tongue length is proportional to the smoothed MN9 rate: full length at kTongueFullScaleHz.
-// PROVISIONAL: set to the MN9 rate at top sugar once results/ has it.
-constexpr float kTongueFullScaleHz = 100.0f;
+// Tongue length is proportional to the smoothed MN9 rate, full length at the generated
+// FLY_TONGUE_FULL_SCALE_HZ (golden's mean MN9 rate at the top sugar level).
+#ifndef FLY_TONGUE_FULL_SCALE_HZ
+#error "fly_connectome.h must define FLY_TONGUE_FULL_SCALE_HZ"
+#endif
+constexpr float kTongueFullScaleHz = FLY_TONGUE_FULL_SCALE_HZ;
 
-// Touch calibration: untouched samples at boot give baseline and noise; a touch is a drop of
-// more than max(kTouchNoiseFactor x noise, baseline / kTouchFractionDivisor).
-constexpr int kTouchWarmupReads = 8;
-constexpr int kTouchCalibrationSamples = 64;
-constexpr uint32_t kTouchNoiseFactor = 4;
-constexpr uint32_t kTouchFractionDivisor = 10;
+// A press counts once the pin has stayed LOW this long.
+constexpr uint32_t kDebounceMs = 20;
 
 // Serial (trace and benchmark commands).
 constexpr uint32_t kSerialBaud = 115200;
