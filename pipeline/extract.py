@@ -111,6 +111,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", nargs="+", required=True)
+    parser.add_argument("--folded-runs", nargs="*", default=[], help="held-out runs absorbed into the build set")
     parser.add_argument("--levels", type=int, nargs="+", required=True)
     parser.add_argument("--rank-trials", type=int, default=3, help="golden trials per cell for raster ranking")
     args = parser.parse_args()
@@ -118,12 +119,20 @@ def main() -> None:
     for path in args.runs:
         with open(path) as stream:
             fired |= set(json.load(stream)["fired_flywire_ids"])
+    folded = set()
+    for path in args.folded_runs:
+        with open(path) as stream:
+            folded |= set(json.load(stream)["fired_flywire_ids"])
+    absorbed = sorted(folded - fired)
+    fired |= folded
     ids, net = subnetwork(fired)
     rows = rank_raster_rows(ids, grid_rates(net, args.levels, args.rank_trials))
     sub = Subcircuit(ids, net, rows, tuple(args.levels))
     tongue = measure_tongue_full_scale(sub)
     sub = Subcircuit(ids, net, rows, tuple(args.levels), tongue["rounded_hz"])
-    codegen.save_subcircuit(sub, codegen.SUBCIRCUIT_JSON, {"tongue_full_scale_source": tongue})
+    codegen.save_subcircuit(sub, codegen.SUBCIRCUIT_JSON, {"tongue_full_scale_source": tongue, "build_runs": args.runs,
+                                                   "folded_heldout_runs": args.folded_runs,
+                                                   "folded_neurons_not_in_build_union": absorbed})
     print(f"subcircuit: {net.n} neurons, {len(net.col)} connections")
 
 
