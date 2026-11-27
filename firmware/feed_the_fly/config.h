@@ -48,7 +48,7 @@ constexpr uint32_t kTouchNoiseFactor = 4;
 constexpr uint32_t kTouchFractionDivisor = 10;
 
 // Serial (trace and benchmark commands).
-constexpr uint32_t kSerialBaud = 921600;
+constexpr uint32_t kSerialBaud = 115200;
 constexpr int kMaxScriptEvents = 128;
 constexpr uint32_t kBenchmarkMs = 2000;
 

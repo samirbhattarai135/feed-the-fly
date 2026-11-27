@@ -19,8 +19,9 @@ class BaselineTest(unittest.TestCase):
         self.assertGreater(sum(r["n_spikes_rebuild"] for r in report), 0)
 
     def test_taste_levels_rule(self):
-        dose = {hz: {"mn9_hz_mean": 0.0 if hz < 40 else 1.0} for hz in baseline.DOSE_RATES}
-        self.assertEqual(baseline.taste_levels(dose), [0, 40, 90, 150, 200])
+        # mean MN9 = Hz / 2, so it reaches 25/50/75% of its 100 Hz maximum at 50/100/150 Hz
+        dose = {hz: {"mn9_hz_mean": hz / 2} for hz in baseline.DOSE_RATES}
+        self.assertEqual(baseline.taste_levels(dose), [0, 50, 100, 150, 200])
 
     def test_seeds_are_disjoint(self):
         dose = {baseline.dose_seed(hz, t) for hz in baseline.DOSE_RATES for t in range(30)}
