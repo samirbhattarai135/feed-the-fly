@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #define FLY_CONNECTOME_VERSION   "v630"
-#define FLY_CONNECTOME_SHA256    "3210cbba1d6287b5a3927d6637e61be486b3e2f2ea4be7dbd43065095a325d12"
+#define FLY_CONNECTOME_SHA256    "b7b77a42955ec9c2cd9c03449c22bc05d37b437299b65eef7b0c872582521113"
 #define FLY_N_NEURONS            534
 #define FLY_N_CONNECTIONS        25710
 #define FLY_N_SUGAR              21
@@ -26,6 +26,7 @@
 #define FLY_W_POI                4505600
 #define FLY_RASTER_ROWS          56
 #define FLY_N_LEVELS             5
+#define FLY_TONGUE_FULL_SCALE_HZ 100
 
 #ifdef __cplusplus
 extern "C" {

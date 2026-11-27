@@ -3,7 +3,7 @@
 Canonical serialization hashed into FLY_CONNECTOME_SHA256 (all integers little-endian):
 
     "v630\\n"                                   5 ASCII bytes
-    n, m, n_sugar, n_bitter, n_raster, n_levels  6 x uint32
+    n, m, n_sugar, n_bitter, n_raster, n_levels, tongue_full_scale_hz  7 x uint32
     A_M, A_S, C_VG, V_TH, W_SYN, W_POI           6 x int32
     flywire_id[n]                                uint64
     row_ptr[n+1]                                 uint32
@@ -49,7 +49,7 @@ def _arrays(sub):
         id=np.asarray(sub.flywire_ids, "<u8"), row_ptr=net.row_ptr.astype("<u4"),
         col=net.col.astype("<u2"), count=net.count.astype("<i2"), refractory=refractory,
         raster=np.array(sub.raster_rows, "<u2"), levels=np.array(sub.levels_hz, "<u2"),
-        n=n, m=m, n_sugar=net.n_sugar, n_bitter=len(net.input_idx) - net.n_sugar,
+        n=n, m=m, tongue=sub.tongue_full_scale_hz, n_sugar=net.n_sugar, n_bitter=len(net.input_idx) - net.n_sugar,
     )
 
 
@@ -57,7 +57,7 @@ def canonical_sha256(sub) -> str:
     a = _arrays(sub)
     digest = hashlib.sha256()
     digest.update(VERSION.encode() + b"\n")
-    digest.update(struct.pack("<6I", a["n"], a["m"], a["n_sugar"], a["n_bitter"], len(a["raster"]), len(a["levels"])))
+    digest.update(struct.pack("<7I", a["n"], a["m"], a["n_sugar"], a["n_bitter"], len(a["raster"]), len(a["levels"]), a["tongue"]))
     digest.update(struct.pack("<6i", *(CONSTANTS[k] for k in ("A_M", "A_S", "C_VG", "V_TH", "W_SYN", "W_POI"))))
     for key in ("id", "row_ptr", "col", "count", "refractory", "raster", "levels"):
         digest.update(a[key].tobytes())
@@ -95,6 +95,7 @@ def render(sub) -> tuple[str, str]:
 #define FLY_W_POI                {c['W_POI']}
 #define FLY_RASTER_ROWS          {len(a['raster'])}
 #define FLY_N_LEVELS             {len(a['levels'])}
+#define FLY_TONGUE_FULL_SCALE_HZ {a['tongue']}
 
 #ifdef __cplusplus
 extern "C" {{
@@ -148,18 +149,20 @@ def load_network(directory=None) -> Network:
                    np.arange(n_sugar + n_bitter), n_sugar)
 
 
-def save_subcircuit(sub, path: Path) -> None:
-    """Pin the extraction result: IDs in SPEC order, raster rows as indices, levels."""
+def save_subcircuit(sub, path: Path, provenance: dict | None = None) -> None:
+    """Pin the extraction result: IDs in SPEC order, raster rows as indices, levels, tongue scale."""
     Path(path).write_text(json.dumps({
         "flywire_ids": [int(i) for i in sub.flywire_ids], "raster_rows": list(sub.raster_rows),
-        "levels_hz": list(sub.levels_hz)}) + "\n")
+        "levels_hz": list(sub.levels_hz), "tongue_full_scale_hz": sub.tongue_full_scale_hz,
+        **(provenance or {})}) + "\n")
 
 
 def load_subcircuit(path: Path):
     from pipeline.extract import Subcircuit, subnetwork
     data = json.loads(Path(path).read_text())
     ids, net = subnetwork(data["flywire_ids"])
-    return Subcircuit(ids, net, tuple(data["raster_rows"]), tuple(data["levels_hz"]))
+    return Subcircuit(ids, net, tuple(data["raster_rows"]), tuple(data["levels_hz"]),
+                      data.get("tongue_full_scale_hz", 100))
 
 
 SUBCIRCUIT_JSON = connectome.REPO_ROOT / "results" / "subcircuit_pinned.json"
