@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WmMErQgx/KwW2xPXNQ6dCYey4v/H0iN+Oyx37MEfD70='; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>feed-the-fly architecture</title>
+<style>
+/* Lab bench: white paper, black ink, amber for sugar, indigo for bitter, green for the device. */
+:root {
+  --bg: #f4f4f1; --surface: #fcfcfa; --ink: #191b1e; --muted: #5b6066; --line: #d3d4cf;
+  --sugar: #a86400; --sugar-soft: #f6e6c8;
+  --bitter: #4b4fae; --bitter-soft: #e2e3f6;
+  --dev: #2f7a45; --dev-soft: #d9eedf;
+  --host: #3c5a72; --host-soft: #dde7ef;
+  --bad: #b02f25; --bad-soft: #f5dbd8;
+  --oled-bg: #05070a; --oled-px: #9fe3ff;
+  --f-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121416; --surface: #1a1d20; --ink: #e7e8e5; --muted: #9aa0a6; --line: #33383d;
+    --sugar: #f0b04f; --sugar-soft: #3b2b10; --bitter: #9ea2f5; --bitter-soft: #23254a;
+    --dev: #7fcf95; --dev-soft: #183020; --host: #93b6d1; --host-soft: #1c2c39;
+    --bad: #ee8a80; --bad-soft: #3d1d1a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121416; --surface: #1a1d20; --ink: #e7e8e5; --muted: #9aa0a6; --line: #33383d;
+  --sugar: #f0b04f; --sugar-soft: #3b2b10; --bitter: #9ea2f5; --bitter-soft: #23254a;
+  --dev: #7fcf95; --dev-soft: #183020; --host: #93b6d1; --host-soft: #1c2c39;
+  --bad: #ee8a80; --bad-soft: #3d1d1a; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 var(--f-body); }
+.wrap { max-width: 1060px; margin: 0 auto; padding-block: 40px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 60px; }
+h1, h2, h3 { line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); letter-spacing: -0.02em; }
+h2 { font-size: 1.7rem; letter-spacing: -0.01em; }
+h3 { font-size: 1.1rem; }
+p { margin: 0; }
+section { display: grid; gap: 18px; min-width: 0; }
+.prose { max-width: 66ch; display: grid; gap: 10px; }
+.eyebrow { font: 600 0.74rem/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--sugar); }
+.lede { font-size: 1.16rem; color: var(--muted); max-width: 64ch; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip { border: 1px solid var(--line); background: var(--surface); padding: 10px 14px; border-radius: 4px; display: grid; gap: 2px; min-width: 160px; }
+.chip b { font: 600 1.3rem/1.1 var(--f-mono); font-variant-numeric: tabular-nums; }
+.chip span { font-size: 0.84rem; color: var(--muted); }
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; overflow-x: auto; min-width: 0; display: grid; gap: 12px; }
+.figure svg { display: block; width: 100%; height: auto; min-width: 680px; }
+.figure.fit svg { min-width: 0; }
+.cap { font-size: 0.85rem; color: var(--muted); }
+svg text { font-family: var(--f-mono); fill: var(--ink); }
+svg .t-muted { fill: var(--muted); }
+svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+svg .host { fill: var(--host-soft); stroke: var(--host); }
+svg .dev { fill: var(--dev-soft); stroke: var(--dev); }
+svg .sug { fill: var(--sugar-soft); stroke: var(--sugar); }
+svg .bit { fill: var(--bitter-soft); stroke: var(--bitter); }
+svg .wire { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+svg .grid { stroke: var(--line); stroke-width: 1; }
+svg .hl { stroke: var(--sugar) !important; stroke-width: 3 !important; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.cols > * { min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: grid; gap: 10px; align-content: start; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.84rem; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 12px; border: 1.5px solid; border-radius: 2px; vertical-align: -1px; margin-right: 6px; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btns .lab { font: 600 0.74rem/1 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px; }
+button, input { font: 500 0.86rem/1 var(--f-mono); padding: 8px 10px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+button { cursor: pointer; }
+button:hover { border-color: var(--sugar); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--sugar); outline-offset: 2px; }
+label { display: grid; gap: 4px; font-size: 0.82rem; color: var(--muted); }
+input[type=range] { width: 100%; padding: 0; }
+.form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.readout { border-left: 3px solid var(--sugar); padding: 4px 0 4px 14px; min-height: 2.4em; font-family: var(--f-mono); font-size: 0.9rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 0.72rem/1.2 var(--f-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+td.n { font-family: var(--f-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.tablewrap { overflow-x: auto; }
+.badge { display: inline-block; font: 600 0.7rem/1 var(--f-mono); letter-spacing: 0.05em; text-transform: uppercase; padding: 4px 7px; border-radius: 3px; background: var(--dev-soft); color: var(--dev); }
+.badge.warn { background: var(--sugar-soft); color: var(--sugar); }
+.bits { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 2px; font: 500 0.66rem/1 var(--f-mono); min-width: 640px; }
+.bits div { display: grid; gap: 3px; text-align: center; }
+.bits .v { padding: 6px 0; border-radius: 2px; background: var(--host-soft); }
+.bits .v.one { background: var(--host); color: var(--bg); }
+.bits .v.int { background: var(--sugar-soft); }
+.bits .v.int.one { background: var(--sugar); color: var(--bg); }
+.bits .k { color: var(--muted); font-size: 0.6rem; }
+.oled-wrap { display: grid; grid-template-columns: minmax(0, 512px) minmax(0, 1fr); gap: 16px; align-items: start; }
+canvas#oled { width: 100%; max-width: 512px; aspect-ratio: 2 / 1; image-rendering: pixelated; background: var(--oled-bg); border-radius: 4px; border: 6px solid #22262b; }
+footer { color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 6px; }
+@media (max-width: 720px) { .oled-wrap { grid-template-columns: 1fr; } .form { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header style="display:grid;gap:18px">
+  <div class="eyebrow">Python · C11 · ESP32 dual core · FlyWire v630</div>
+  <h1>feed-the-fly</h1>
+  <p class="lede">A small part of a real fruit-fly brain runs on a 4-dollar microcontroller. The part is the taste circuit that makes the fly eat. Press the sugar button and the fly on the screen puts out its tongue. Press the bitter button and the tongue goes back in. Each neuron and each connection comes from the FlyWire map of the fly brain.</p>
+  <div class="chips">
+    <div class="chip"><b id="c-neurons"></b><span>neurons on the chip</span></div>
+    <div class="chip"><b id="c-conn"></b><span>connections</span></div>
+    <div class="chip"><b id="c-speed"></b><span>steps/s at max sugar (real time = 10,000)</span></div>
+    <div class="chip"><b id="c-match"></b><span>grid cells match Brian2 within 2 SE</span></div>
+  </div>
+  <div class="btns"><span class="lab">Theme</span>
+    <button type="button" data-theme-set="auto" aria-pressed="true">auto</button>
+    <button type="button" data-theme-set="light" aria-pressed="false">light</button>
+    <button type="button" data-theme-set="dark" aria-pressed="false">dark</button>
+  </div>
+</header>
+
+<section>
+  <div class="eyebrow">1 · The idea in one picture</div>
+  <h2>Taste in, tongue out</h2>
+  <div class="prose">
+    <p>A fly tastes with gustatory receptor neurons (GRNs). This project uses 21 sugar GRNs and 21 bitter GRNs. Their signals go through a few hundred neurons in the brain. At the end, one motor neuron, <span class="mono">MN9</span>, moves the proboscis. The proboscis is the fly's tongue.</p>
+    <p>A high MN9 firing rate means "eat". Sugar makes the rate go up. Bitter makes it go down. The device shows this rate as the length of a cartoon tongue, and a buzzer clicks once for each MN9 spike.</p>
+  </div>
+  <div class="figure">
+    <svg id="idea" viewBox="0 0 900 250" role="img" aria-label="Sugar and bitter neurons feed a circuit of about 530 neurons that drives MN9">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+      <rect class="box sug" x="20" y="30" width="190" height="70" rx="6"/>
+      <text x="115" y="58" text-anchor="middle" font-weight="600">21 sugar GRNs</text>
+      <text x="115" y="80" text-anchor="middle" class="t-muted" font-size="12">sugar button, GPIO 32</text>
+      <rect class="box bit" x="20" y="150" width="190" height="70" rx="6"/>
+      <text x="115" y="178" text-anchor="middle" font-weight="600">21 bitter GRNs</text>
+      <text x="115" y="200" text-anchor="middle" class="t-muted" font-size="12">bitter button, GPIO 33</text>
+      <rect class="box" x="300" y="40" width="300" height="170" rx="8"/>
+      <text x="450" y="70" text-anchor="middle" font-weight="600" id="d-inter"></text>
+      <text x="450" y="92" text-anchor="middle" class="t-muted" font-size="12">excitatory and inhibitory, wiring from FlyWire</text>
+      <g id="d-dots"></g>
+      <rect class="box dev" x="690" y="95" width="190" height="60" rx="6"/>
+      <text x="785" y="120" text-anchor="middle" font-weight="600">MN9</text>
+      <text x="785" y="140" text-anchor="middle" class="t-muted" font-size="12">tongue + buzzer click</text>
+      <path class="wire" d="M210,65 C255,65 255,100 300,100" marker-end="url(#ah)"/>
+      <path class="wire" d="M210,185 C255,185 255,150 300,150" marker-end="url(#ah)"/>
+      <path class="wire" d="M600,125 L688,125" marker-end="url(#ah)"/>
+      <text x="255" y="40" text-anchor="middle" fill="var(--sugar)" font-size="12">+ eat</text>
+      <text x="255" y="232" text-anchor="middle" fill="var(--bitter)" font-size="12">− stop</text>
+    </svg>
+    <div class="legend"><span><i style="border-color:var(--sugar);background:var(--sugar-soft)"></i>sugar input</span><span><i style="border-color:var(--bitter);background:var(--bitter-soft)"></i>bitter input</span><span><i style="border-color:var(--dev);background:var(--dev-soft)"></i>output neuron</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">2 · The pipeline</div>
+  <h2>From a brain map to a chip, in six stages</h2>
+  <p class="prose">The work runs on two machines. A laptop makes the data and proves it correct. The ESP32 runs the result. Click a stage to see what it does and which file does it.</p>
+  <div class="figure">
+    <svg viewBox="0 0 900 300" role="img" aria-label="Pipeline from FlyWire to ESP32" id="pipe"></svg>
+    <div class="legend"><span><i style="border-color:var(--host);background:var(--host-soft)"></i>laptop (Python)</span><span><i style="border-color:var(--dev);background:var(--dev-soft)"></i>ESP32 (C)</span><span><i style="border-color:var(--sugar)"></i>selected stage</span></div>
+    <div class="readout" id="pipe-out" aria-live="polite"></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">3 · One neuron</div>
+  <h2>A leaky bucket with a trigger</h2>
+  <div class="prose">
+    <p>Each neuron has two numbers. <span class="mono">v</span> is the voltage above rest. <span class="mono">g</span> is the input current from synapses. Each input spike adds to <span class="mono">g</span>. <span class="mono">g</span> pushes <span class="mono">v</span> up, and both leak back to 0.</p>
+    <p>When <span class="mono">v</span> goes above 7 mV, the neuron spikes. Then it resets to 0 and rests for 2.1 ms (21 steps). During that rest it ignores all input, as Brian2 does.</p>
+    <p>The plot below runs the real fixed-point update from <span class="mono">docs/SPEC.md</span> section 4, with the real constants from <span class="mono">fly_connectome.h</span>. One step is 0.1 ms. Change the input and watch the spikes.</p>
+  </div>
+  <div class="figure">
+    <div class="form">
+      <label>Synapses per input spike: <span class="mono" id="n-count-v"></span>
+        <input type="range" id="n-count" min="1" max="60" value="22"></label>
+      <label>Steps between input spikes: <span class="mono" id="n-gap-v"></span>
+        <input type="range" id="n-gap" min="2" max="60" value="10"></label>
+      <label>Inhibitory input instead: <span class="mono" id="n-sign-v"></span>
+        <input type="range" id="n-sign" min="0" max="1" value="0"></label>
+    </div>
+    <svg viewBox="0 0 900 300" role="img" aria-label="Voltage and current of one neuron over 40 ms" id="neuron"></svg>
+    <div class="legend"><span><i style="border-color:var(--sugar)"></i>v (mV above rest)</span><span><i style="border-color:var(--bitter)"></i>g (input, mV)</span><span><i style="border-color:var(--bad)"></i>threshold 7 mV</span><span><i style="border-color:var(--muted);background:var(--line)"></i>rest after a spike</span></div>
+    <div class="readout" id="n-out" aria-live="polite"></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">4 · One step of the whole circuit</div>
+  <h2>Five phases, every 0.1 ms</h2>
+  <p class="prose">All 573 neurons move forward together in steps of 0.1 ms. The order of the phases is the same as in Brian2. Click a phase to see the rule.</p>
+  <div class="figure">
+    <svg viewBox="0 0 900 260" role="img" aria-label="The five phases of one step" id="phases"></svg>
+    <div class="readout" id="ph-out" aria-live="polite"></div>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h3>Spikes travel for 1.8 ms</h3>
+      <p>A spike reaches its targets 18 steps later. The engine keeps a ring of 18 spike lists. Step <span class="mono">t</span> writes slot <span class="mono">t mod 18</span>. Eighteen steps later the same slot is read and its spikes are delivered.</p>
+      <svg viewBox="0 0 360 150" role="img" aria-label="Ring of 18 delay slots" id="ring" style="width:100%;height:auto"></svg>
+    </div>
+    <div class="card">
+      <h3>Taste is random, but repeatable</h3>
+      <p>Each of the 42 taste neurons has its own <span class="mono">xorshift32</span> random generator. Each step, each one draws a number. If the number is below <span class="mono">rate × dt × 2<sup>32</sup></span>, the neuron gets a 68.75 mV kick and spikes on the next step.</p>
+      <p>Every neuron draws on every step, also at rate 0. Thus the random streams stay in line when a button changes the rate. The same seed gives the same spikes on the laptop and on the chip.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">5 · Numbers in fixed point</div>
+  <h2>Q16.16: a millivolt in 32 bits</h2>
+  <p class="prose">The ESP32 has no fast 64-bit float unit, and floats differ between machines. So all state is integer. A voltage is a 32-bit integer in Q16.16: 16 bits for whole millivolts, 16 bits for the fraction. The step of the format is 1/65536 mV, about 15 µV. Type a voltage to see its bits.</p>
+  <div class="figure">
+    <div class="form">
+      <label>Value in mV (−100 to 100)<input type="number" id="q-in" value="7" min="-100" max="100" step="0.001"></label>
+      <div class="readout" id="q-out" aria-live="polite" style="grid-column: span 2"></div>
+    </div>
+    <div class="bits" id="q-bits" aria-hidden="true"></div>
+    <div class="legend"><span><i style="border-color:var(--sugar);background:var(--sugar-soft)"></i>integer part (sign + 15 bits)</span><span><i style="border-color:var(--host);background:var(--host-soft)"></i>fraction (16 bits)</span></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Constant</th><th>Meaning</th><th>Format</th><th style="text-align:right">Value</th></tr></thead>
+      <tbody id="k-table"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">6 · Two cores, one step</div>
+  <h2>Split the neurons, not the time</h2>
+  <div class="prose">
+    <p>One core was too slow at max sugar: 4,751 steps/s, and real time needs 10,000. The fix splits the neurons between the two cores. Core 1 owns the lower 48% of the neurons, with all 42 taste neurons. Core 0 owns the rest. In a step, each core writes only its own neurons, so the cores never write the same memory.</p>
+    <p>The only wait: a core can start step <span class="mono">t</span> only when the other core has finished step <span class="mono">t − 4</span>. This lets short bursts of work average out. The result is bit-exact: the spikes are the same as with one core.</p>
+  </div>
+  <div class="figure">
+    <svg viewBox="0 0 900 290" role="img" aria-label="Two-core task layout and step timeline" id="cores"></svg>
+    <div class="legend"><span><i style="border-color:var(--dev);background:var(--dev-soft)"></i>engine step (part 0 or part 1)</span><span><i style="border-color:var(--host);background:var(--host-soft)"></i>UI and serial tasks</span><span class="badge warn">schematic, not to scale</span></div>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Task</th><th>Core</th><th>Priority</th><th>Job</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">brain</td><td class="n">1</td><td class="n">3</td><td>Each elapsed ms, run 10 steps (part 0). Read the MN9 spikes, set the buzzer, update the screen data.</td></tr>
+      <tr><td class="mono">brain2</td><td class="n">0</td><td class="n">4</td><td>Run part 1 of the same 10 steps. Sleep until the next ms.</td></tr>
+      <tr><td class="mono">ui</td><td class="n">0</td><td class="n">2</td><td>Every 40 ms: read the buttons, draw the OLED. Runs when <span class="mono">brain2</span> sleeps.</td></tr>
+      <tr><td class="mono">loop</td><td class="n">1</td><td class="n">1</td><td>Serial commands: <span class="mono">PING</span>, <span class="mono">RUN</span>, <span class="mono">BENCH</span>, <span class="mono">LIVE</span>.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">7 · The device</div>
+  <h2>What the screen shows</h2>
+  <div class="prose">
+    <p>The OLED is 128 × 64 pixels. The fly is on the left. The tongue length is the smoothed MN9 rate, at full length at <span class="mono" id="o-full"></span> Hz. The right half is a spike raster: one row per neuron, sugar neurons on top, bitter next, MN9 at the bottom.</p>
+    <p>Select the taste levels below. The tongue uses the measured mean MN9 rate of the golden model for that level pair. The raster here is only a drawing. The real one shows real spikes.</p>
+  </div>
+  <div class="figure">
+    <div class="oled-wrap">
+      <canvas id="oled" width="128" height="64" role="img" aria-label="OLED preview"></canvas>
+      <div style="display:grid;gap:12px">
+        <div class="btns" id="o-sugar"><span class="lab">Sugar Hz</span></div>
+        <div class="btns" id="o-bitter"><span class="lab">Bitter Hz</span></div>
+        <div class="readout" id="o-out" aria-live="polite"></div>
+        <div class="cap">Sprite bytes from <span class="mono">firmware/feed_the_fly/fly_sprite.h</span>. Layout from <span class="mono">display.cpp</span>. Rates from <span class="mono">results/golden.json</span>.</div>
+      </div>
+    </div>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Part</th><th>Pin</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>SSD1306 OLED, I2C 0x3C</td><td class="mono">SDA 21, SCL 22</td><td>3V3 and GND</td></tr>
+      <tr><td>Sugar button</td><td class="mono">GPIO 32</td><td>to GND, internal pull-up, 20 ms debounce</td></tr>
+      <tr><td>Bitter button</td><td class="mono">GPIO 33</td><td>to GND, internal pull-up, 20 ms debounce</td></tr>
+      <tr><td>Active buzzer</td><td class="mono">GPIO 25</td><td>high for 1 ms per MN9 spike</td></tr>
+      <tr><td>BOOT button</td><td class="mono">GPIO 0</td><td>sets both tastes to 0</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">8 · How we know it is right</div>
+  <h2>Four checks, each against a stronger reference</h2>
+  <div class="figure">
+    <svg viewBox="0 0 900 230" role="img" aria-label="Four verification layers" id="verify"></svg>
+  </div>
+  <div class="cols">
+    <div class="card"><h3>1 · Host, bit-exact</h3><p>The C engine and the Python golden model print the spikes of each step and a CRC-32 of the full state. The lists must be the same, byte for byte, for each test script.</p></div>
+    <div class="card"><h3>2 · Device, bit-exact</h3><p>The ESP32 runs the same scripts and sends its trace over serial. <span id="v-traces"></span></p></div>
+    <div class="card"><h3>3 · Behaviour vs Brian2</h3><p>Brian2 runs the paper's model on the full brain in floating point. For each of 25 taste pairs, the mean MN9 rate of the golden model must be within 3.1 combined standard errors. <span id="v-beh"></span></p></div>
+    <div class="card"><h3>4 · Is the circuit closed?</h3><p>The golden model runs on all 127,400 neurons with seeds the extraction never used. It counts spikes from neurons outside the 573. <span id="v-mem"></span></p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">9 · Results</div>
+  <h2>Measured, not estimated</h2>
+  <div class="figure">
+    <h3>Brian2 dose-response: MN9 rate against sugar rate</h3>
+    <svg viewBox="0 0 900 330" role="img" aria-label="MN9 rate against sugar rate" id="dose"></svg>
+    <div class="legend"><span><i style="border-color:var(--sugar);background:var(--sugar-soft)"></i>mean of 30 trials, bar = 1 SEM</span><span><i style="border-color:var(--dev)"></i>the five taste levels</span></div>
+    <p class="cap">The levels sit where MN9 reaches 0, 25, 50, 75 and 100% of its rate at 200 Hz. Thus each button press changes the tongue by a visible step. Source: <span class="mono">results/baseline.json</span>.</p>
+  </div>
+  <div class="figure">
+    <h3>The 5 × 5 taste grid</h3>
+    <div class="btns" id="g-mode"><span class="lab">Show</span>
+      <button type="button" data-mode="brian" aria-pressed="true">Brian2 (full brain, float)</button>
+      <button type="button" data-mode="golden" aria-pressed="false">golden (573 neurons, fixed point)</button>
+      <button type="button" data-mode="dist" aria-pressed="false">difference in SE</button>
+    </div>
+    <svg viewBox="0 0 900 380" role="img" aria-label="MN9 rate over the sugar and bitter grid" id="grid"></svg>
+    <div class="readout" id="g-out" aria-live="polite">Click or focus a cell for its numbers.</div>
+  </div>
+  <div class="cols">
+    <div class="figure fit">
+      <h3>ESP32 speed, final circuit</h3>
+      <svg viewBox="0 0 440 250" role="img" aria-label="Steps per second by condition" id="bench"></svg>
+      <p class="cap">Dashed line: 10,000 steps/s is real time. In 60 s live runs with the OLED on, no millisecond was dropped. Source: <span class="mono">results/engine.json</span>.</p>
+    </div>
+    <div class="figure fit">
+      <h3>How max-sugar speed grew</h3>
+      <svg viewBox="0 0 440 250" role="img" aria-label="Speed-up history" id="hist"></svg>
+      <p class="cap">The first five bars use the 534-neuron draft circuit. The last bar uses the final 573-neuron circuit with a tuned split.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">10 · Limits</div>
+  <h2>What this does not show</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Limit</th><th>Detail</th></tr></thead>
+    <tbody id="limits"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">11 · Files</div>
+  <h2>Where each part lives</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Path</th><th>Job</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">docs/SPEC.md</td><td>The contract: every rule of the step, the formats, the trace, the checks.</td></tr>
+      <tr><td class="mono">pipeline/connectome.py</td><td>Download the FlyWire v630 files, check SHA-256, name the taste neurons and MN9.</td></tr>
+      <tr><td class="mono">pipeline/shiu_model.py, baseline.py</td><td>Shiu's Brian2 model (MIT) and the seeded dose and grid runs.</td></tr>
+      <tr><td class="mono">pipeline/golden.py</td><td>The fixed-point reference model, for any network size.</td></tr>
+      <tr><td class="mono">pipeline/membership.py, extract.py</td><td>Full-brain runs and the choice of the 573 neurons.</td></tr>
+      <tr><td class="mono">pipeline/codegen.py</td><td>Write <span class="mono">engine/src/fly_connectome.{h,c}</span>.</td></tr>
+      <tr><td class="mono">pipeline/compare.py, trace.py</td><td>Golden vs Brian2 statistics; reference traces.</td></tr>
+      <tr><td class="mono">engine/src/fly_engine.{h,c}</td><td>The C11 engine: no heap, no globals, two-part stepping.</td></tr>
+      <tr><td class="mono">firmware/feed_the_fly/</td><td>The ESP32 sketch: tasks, buttons, OLED, buzzer, serial commands.</td></tr>
+      <tr><td class="mono">tools/</td><td>Serial trace capture, README tables, the dose plot.</td></tr>
+      <tr><td class="mono">tests/</td><td>Host bit-exact tests, comparison, membership, README freshness.</td></tr>
+      <tr><td class="mono">results/*.json</td><td>The source of every number on this page.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>
+  <p>Written in ASD-STE100 Simplified Technical English.</p>
+  <p>Sources: Shiu et al., Nature 634, 210–219 (2024). FlyWire: Dorkenwald et al., Nature 2024; Schlegel et al., Nature 2024. Neurotransmitter signs: Eckstein et al., Cell 2024. Numbers: <span class="mono">results/baseline.json</span>, <span class="mono">golden.json</span>, <span class="mono">subcircuit.json</span>, <span class="mono">engine.json</span>, <span class="mono">engine/src/fly_connectome.h</span>.</p>
+</footer>
+</div>
+
+<script type="application/json" id="data">{"levels":[0,50,70,110,200],"dose":[[0,0.0,0.0],[10,0.0,0.0],[20,0.0,0.0],[30,0.2,0.09],[40,5.9,0.71],[50,19.83,1.1],[60,37.13,1.02],[70,48.83,0.87],[80,57.27,1.04],[90,64.27,0.9],[100,69.27,0.7],[110,72.6,1.25],[120,74.8,0.97],[130,78.43,0.75],[140,81.27,0.87],[150,83.97,0.71],[160,86.4,1.01],[170,87.37,0.97],[180,88.6,0.82],[190,93.03,0.81],[200,94.7,0.76]],"cells":[[0,0,0.0,0.0,0.0,1.0],[0,1,0.0,0.0,0.0,0.897],[0,2,0.0,0.0,0.0,0.904],[0,3,0.0,0.0,0.0,0.944],[0,4,0.0,0.0,0.0,0.989],[1,0,20.27,18.1,1.37,0.911],[1,1,0.97,0.8,0.43,0.91],[1,2,0.07,0.13,0.85,0.912],[1,3,0.0,0.0,0.0,0.885],[1,4,0.0,0.0,0.0,0.933],[2,0,49.5,48.13,0.98,0.972],[2,1,11.93,13.37,0.96,0.968],[2,2,3.43,3.73,0.4,0.944],[2,3,0.2,0.13,0.46,0.865],[2,4,0.0,0.0,0.0,0.917],[3,0,71.33,70.7,0.48,0.957],[3,1,46.7,45.37,0.84,0.955],[3,2,28.03,26.5,1.06,0.963],[3,3,4.77,4.4,0.51,0.899],[3,4,0.1,0.03,1.03,0.936],[4,0,92.77,92.93,0.15,0.98],[4,1,78.17,76.73,1.08,0.961],[4,2,71.77,72.3,0.41,0.965],[4,3,50.43,48.87,0.96,0.964],[4,4,8.93,10.43,1.68,0.934]],"n_within_2se":25,"n_within_3p1":25,"max_se":1.68,"hdr":{"FLY_N_NEURONS":573,"FLY_N_CONNECTIONS":29263,"FLY_N_SUGAR":21,"FLY_N_BITTER":21,"FLY_MN9":568,"FLY_DELAY_STEPS":18,"FLY_A_M":1068386514,"FLY_A_S":1052480311,"FLY_C_VG":5302068,"FLY_V_TH":458752,"FLY_W_SYN":18022,"FLY_W_POI":4505600,"FLY_RASTER_ROWS":56,"FLY_N_LEVELS":5,"FLY_TONGUE_FULL_SCALE_HZ":93},"sprite":{"w":44,"h":40,"mouth":[43,27],"bytes":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,248,15,0,0,0,0,30,112,0,0,0,0,14,128,99,0,0,0,12,0,28,0,0,0,12,192,51,0,0,0,24,56,192,0,0,0,48,7,128,1,0,15,224,0,0,3,0,1,128,1,0,6,128,0,0,6,0,6,128,0,0,56,0,14,64,0,0,192,225,15,96,0,0,0,254,63,252,1,128,62,252,127,62,3,240,126,255,255,127,6,248,126,255,255,47,4,252,126,255,255,15,4,254,126,255,255,15,12,254,126,255,255,31,6,127,191,255,255,63,7,126,191,255,255,255,7,126,191,255,127,254,15,124,191,255,127,252,1,120,191,235,143,32,0,112,191,5,130,0,0,128,63,2,2,1,0,0,0,1,2,1,0,0,128,0,2,2,0,0,64,0,2,4,0,0,64,0,2,4,0,0,32,0,4,8,0,0,32,0,4,8,0,0,16,0,4,16,0,0,0,0,0,0,0]},"bench":{"silent":25483,"sugar_max":14117,"bitter_max":18188,"both_max":14849},"duty":{"silent":39,"sugar_max":70,"bitter_max":54,"both_max":67},"live":{"sugar_max":{"duty_permille":"718-741","dropped_ms":0},"bitter_max":{"duty_permille":"586-589","dropped_ms":0},"both_max":{"duty_permille":"681-711","dropped_ms":0}},"history534":[["single core, first device bench",4751],["after carry-free integrate",6535],["two cores, contiguous split, per-step barrier",9900],["two cores with slack ring",10100],["with -O2 and inlining forced",11897]],"split":{"56%":12397,"53%":13343,"51%":13649,"48%":14117,"45%":13369},"traces":{"sugar200":"identical, 3933 lines","switching":"identical, 2843 lines","long20k":"identical, 13391 lines"},"membership":{"set1_grid":0.12,"set2_grid":0.02,"set2_switch":0.0,"folded":7},"brian":{"version":"2.11.0","paper":"2.5.1"}}</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const H = D.hdr;
+const NS = "http://www.w3.org/2000/svg";
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, parent, text) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text !== undefined) n.textContent = text;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const fmt = (x) => Number(x).toLocaleString("en-US");
+function pressable(node, fn) {
+  node.setAttribute("tabindex", "0");
+  node.setAttribute("role", "button");
+  node.style.cursor = "pointer";
+  node.addEventListener("click", fn);
+  node.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); fn(); } });
+}
+
+/* Theme switch */
+document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+  const t = b.getAttribute("data-theme-set");
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+  document.querySelectorAll("[data-theme-set]").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+}));
+
+/* Header chips */
+$("c-neurons").textContent = fmt(H.FLY_N_NEURONS);
+$("c-conn").textContent = fmt(H.FLY_N_CONNECTIONS);
+$("c-speed").textContent = fmt(D.bench.sugar_max);
+$("c-match").textContent = D.n_within_2se + " / " + D.cells.length;
+$("d-inter").textContent = (H.FLY_N_NEURONS - H.FLY_N_SUGAR - H.FLY_N_BITTER - 1) + " interneurons";
+$("o-full").textContent = String(H.FLY_TONGUE_FULL_SCALE_HZ);
+
+/* Section 1: decorative dots inside the circuit box (fixed pattern, not data) */
+(function () {
+  const g = $("d-dots");
+  for (let i = 0; i < 60; i++) {
+    const x = 320 + ((i * 37) % 260), y = 108 + ((i * 53) % 90);
+    el("circle", { cx: x, cy: y, r: 3, fill: i % 3 === 0 ? "var(--bitter)" : "var(--muted)", opacity: 0.55 }, g);
+  }
+})();
+
+/* Section 2: pipeline */
+(function () {
+  const stages = [
+    { t: "FlyWire v630", s: "127,400 neurons", k: "host", f: "pipeline/connectome.py",
+      d: "Download Shiu's copy of the FlyWire v630 connectome and check its SHA-256. The data has 127,400 neurons and 14.7 million neuron pairs." },
+    { t: "Brian2 baseline", s: "float, full brain", k: "host", f: "pipeline/baseline.py",
+      d: "Run Shiu's model in Brian2 " + D.brian.version + " with fixed seeds: 21 sugar rates and the 5 × 5 taste grid, 30 trials each. Each condition runs in a fresh process." },
+    { t: "Golden model", s: "fixed point", k: "host", f: "pipeline/golden.py",
+      d: "The same neuron model in integer arithmetic, as SPEC.md defines it. This is the reference that the C engine must match bit for bit." },
+    { t: "Extraction", s: fmt(H.FLY_N_NEURONS) + " neurons", k: "host", f: "pipeline/extract.py",
+      d: "Run the golden model on the full brain. Keep every neuron that spikes under any taste input. A neuron that never spikes sends nothing, so removing it changes nothing." },
+    { t: "C engine", s: "C11, no heap", k: "dev", f: "engine/src/fly_engine.c",
+      d: "codegen.py writes the circuit as C tables. The same C file builds on the laptop for tests and on the ESP32." },
+    { t: "ESP32", s: "two cores", k: "dev", f: "firmware/feed_the_fly/",
+      d: "Both cores step the circuit in real time. Buttons set the taste rates. The OLED and the buzzer show MN9." },
+  ];
+  const svg = $("pipe"), out = $("pipe-out");
+  el("defs", {}, svg).appendChild(document.querySelector("#ah").cloneNode(true)).setAttribute("id", "ah2");
+  const boxes = [];
+  stages.forEach((st, i) => {
+    const x = 12 + i * 148, y = 80;
+    if (i > 0) el("path", { class: "wire", d: "M" + (x - 20) + ",135 L" + (x - 2) + ",135", "marker-end": "url(#ah2)" }, svg);
+    const g = el("g", {}, svg);
+    const r = el("rect", { class: "box " + st.k, x: x, y: y, width: 128, height: 110, rx: 6 }, g);
+    el("text", { x: x + 64, y: y + 30, "text-anchor": "middle", "font-weight": 600, "font-size": 13 }, g, st.t);
+    el("text", { x: x + 64, y: y + 52, "text-anchor": "middle", class: "t-muted", "font-size": 11 }, g, st.s);
+    el("text", { x: x + 64, y: y + 90, "text-anchor": "middle", "font-size": 18, fill: "var(--muted)" }, g, String(i + 1));
+    boxes.push(r);
+    pressable(g, () => select(i));
+  });
+  el("text", { x: 228, y: 50, "text-anchor": "middle", class: "t-muted", "font-size": 12 }, svg, "laptop: make and prove");
+  el("text", { x: 754, y: 50, "text-anchor": "middle", class: "t-muted", "font-size": 12 }, svg, "chip: run");
+  el("line", { x1: 594, y1: 40, x2: 594, y2: 250, class: "grid", "stroke-dasharray": "4 4" }, svg);
+  el("text", { x: 450, y: 245, "text-anchor": "middle", class: "t-muted", "font-size": 11 }, svg, "the C engine and the golden model implement the same SPEC.md");
+  function select(i) {
+    boxes.forEach((b, j) => b.classList.toggle("hl", j === i));
+    out.textContent = (i + 1) + ". " + stages[i].t + " (" + stages[i].f + "): " + stages[i].d;
+  }
+  select(0);
+})();
+
+/* Section 3: one neuron, fixed point, SPEC.md section 4 (single neuron, direct input to g).
+   Port of pipeline/golden.py: rshift30, sat32, the integrate line and the refractory rule. */
+(function () {
+  const AM = BigInt(H.FLY_A_M), AS = BigInt(H.FLY_A_S), CVG = BigInt(H.FLY_C_VG);
+  const VTH = H.FLY_V_TH, WSYN = H.FLY_W_SYN, R = 22, STEPS = 400;
+  const HALF = 1n << 29n, MIN = -2147483648n, MAX = 2147483647n;
+  const rshift30 = (x) => (x + HALF) >> 30n;                 // BigInt >> is an arithmetic shift
+  const sat32 = (x) => (x < MIN ? MIN : x > MAX ? MAX : x);
+  function simulate(count, gap, inhibit) {
+    let v = 0n, g = 0n, r = 0;
+    const vs = [], gs = [], spikes = [], rest = [];
+    const w = BigInt((inhibit ? -1 : 1) * count * WSYN);
+    for (let t = 0; t < STEPS; t++) {
+      if (r > 0) r -= 1;                                     // phase 1: refractory count
+      if (r === 0) { const nv = sat32(rshift30(v * AM + g * CVG)); g = sat32(rshift30(g * AS)); v = nv; }
+      const spiked = r === 0 && v > BigInt(VTH);             // phase 2: threshold
+      if (t % gap === 0 && r === 0) g = sat32(g + w);        // phase 3a: delivery, discarded while resting
+      if (spiked) { v = 0n; g = 0n; r = R; spikes.push(t); } // phase 4: reset
+      vs.push(Number(v) / 65536); gs.push(Number(g) / 65536); rest.push(r > 0);
+    }
+    return { vs, gs, spikes, rest };
+  }
+  const svg = $("neuron"), cIn = $("n-count"), gIn = $("n-gap"), sIn = $("n-sign");
+  function draw() {
+    const count = Number(cIn.value) | 0, gap = Number(gIn.value) | 0, inh = Number(sIn.value) === 1;
+    $("n-count-v").textContent = String(count); $("n-gap-v").textContent = String(gap) + " (" + (gap / 10) + " ms)";
+    $("n-sign-v").textContent = inh ? "yes" : "no";
+    const r = simulate(count, gap, inh);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const x0 = 60, x1 = 880, y0 = 20, y1 = 260;
+    const lo = Math.min(-2, ...r.gs, ...r.vs), hi = Math.max(10, ...r.gs, ...r.vs);
+    const X = (t) => x0 + (t / (STEPS - 1)) * (x1 - x0), Y = (u) => y1 - ((u - lo) / (hi - lo)) * (y1 - y0);
+    r.rest.forEach((on, t) => { if (on) el("rect", { x: X(t), y: y0, width: (x1 - x0) / STEPS + 0.5, height: y1 - y0, fill: "var(--line)", opacity: 0.6 }, svg); });
+    [0, 7].forEach((u) => el("line", { x1: x0, x2: x1, y1: Y(u), y2: Y(u), stroke: u === 7 ? "var(--bad)" : "var(--line)", "stroke-dasharray": u === 7 ? "5 4" : "" }, svg));
+    el("text", { x: x0 - 8, y: Y(7) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--bad)" }, svg, "7 mV");
+    el("text", { x: x0 - 8, y: Y(0) + 4, "text-anchor": "end", "font-size": 11, class: "t-muted" }, svg, "0");
+    for (let ms = 0; ms <= 40; ms += 10) el("text", { x: X(ms * 10), y: 282, "text-anchor": "middle", "font-size": 11, class: "t-muted" }, svg, ms + " ms");
+    const path = (arr) => arr.map((u, t) => (t ? "L" : "M") + X(t).toFixed(1) + "," + Y(u).toFixed(1)).join("");
+    el("path", { d: path(r.gs), fill: "none", stroke: "var(--bitter)", "stroke-width": 1.5 }, svg);
+    el("path", { d: path(r.vs), fill: "none", stroke: "var(--sugar)", "stroke-width": 2 }, svg);
+    r.spikes.forEach((t) => el("line", { x1: X(t), x2: X(t), y1: y0, y2: y0 + 14, stroke: "var(--ink)", "stroke-width": 2 }, svg));
+    const hz = r.spikes.length / (STEPS / 10000);
+    $("n-out").textContent = r.spikes.length + " spikes in 40 ms (" + hz.toFixed(0) + " Hz). One input spike adds "
+      + (count * WSYN / 65536).toFixed(3) + " mV to g" + (inh ? " with a minus sign." : ".");
+  }
+  [cIn, gIn, sIn].forEach((i) => i.addEventListener("input", draw));
+  draw();
+})();
+
+/* Section 4: phases and delay ring */
+(function () {
+  const ph = [
+    ["1 Integrate", "If the neuron is resting, count down. Else: v = rshift30(v·A_M + g·C_VG), g = rshift30(g·A_S). This is the exact solution of the two linear equations over 0.1 ms."],
+    ["2 Threshold", "A neuron that is not resting spikes if v > 7 mV. The spike list is in index order."],
+    ["3 Deliver", "Read the ring slot from 18 steps ago. For each target, add count × W_SYN to g. A target that is resting gets nothing (Brian2 does the same)."],
+    ["4 Taste input", "Each of the 42 taste neurons draws one random number. On an event, add 68.75 mV to its v."],
+    ["5 Reset", "Each neuron that spiked: v = 0, g = 0, rest for 22 counts. Write this step's spikes into the ring."],
+  ];
+  const svg = $("phases"), out = $("ph-out"), rects = [];
+  el("defs", {}, svg).appendChild(document.querySelector("#ah").cloneNode(true)).setAttribute("id", "ah3");
+  ph.forEach((p, i) => {
+    const x = 20 + i * 176;
+    if (i > 0) el("path", { class: "wire", d: "M" + (x - 22) + ",110 L" + (x - 4) + ",110", "marker-end": "url(#ah3)" }, svg);
+    const g = el("g", {}, svg);
+    rects.push(el("rect", { class: "box " + (i === 3 ? "sug" : i === 2 ? "bit" : "dev"), x: x, y: 60, width: 150, height: 100, rx: 6 }, g));
+    el("text", { x: x + 75, y: 115, "text-anchor": "middle", "font-weight": 600 }, g, p[0]);
+    pressable(g, () => pick(i));
+  });
+  el("path", { class: "wire", d: "M845,165 C845,230 55,230 55,165", "marker-end": "url(#ah3)", "stroke-dasharray": "4 4" }, svg);
+  el("text", { x: 450, y: 245, "text-anchor": "middle", class: "t-muted", "font-size": 12 }, svg, "next step, 0.1 ms later");
+  el("text", { x: 450, y: 35, "text-anchor": "middle", class: "t-muted", "font-size": 12 }, svg, "Brian2 order: groups → thresholds → synapses → resets");
+  function pick(i) { rects.forEach((r, j) => r.classList.toggle("hl", j === i)); out.textContent = ph[i][0] + ": " + ph[i][1]; }
+  pick(0);
+  const ring = $("ring"), cx = 180, cy = 72;
+  for (let s = 0; s < H.FLY_DELAY_STEPS; s++) {
+    const a = (s / H.FLY_DELAY_STEPS) * 2 * Math.PI - Math.PI / 2;
+    el("rect", { x: cx + 62 * Math.cos(a) - 7, y: cy + 62 * Math.sin(a) - 7, width: 14, height: 14, rx: 2,
+      class: "box " + (s === 0 ? "sug" : "dev") }, ring);
+  }
+  el("text", { x: cx, y: cy - 2, "text-anchor": "middle", "font-size": 10 }, ring, "t mod 18");
+  el("text", { x: cx, y: cy + 12, "text-anchor": "middle", "font-size": 9, class: "t-muted" }, ring, "read, write");
+})();
+
+/* Section 5: Q16.16 encoder and constant table */
+(function () {
+  const inp = $("q-in"), out = $("q-out"), bits = $("q-bits");
+  function show() {
+    let mv = Number(inp.value);
+    if (!Number.isFinite(mv)) mv = 0;
+    mv = Math.max(-100, Math.min(100, mv));
+    const q = Math.round(mv * 65536) | 0, u = q >>> 0;
+    out.textContent = mv + " mV → " + q + " = 0x" + u.toString(16).padStart(8, "0").toUpperCase()
+      + " → back to " + (q / 65536).toFixed(6) + " mV";
+    while (bits.firstChild) bits.removeChild(bits.firstChild);
+    for (let b = 31; b >= 0; b--) {
+      const d = document.createElement("div"), v = document.createElement("span"), k = document.createElement("span");
+      const one = (u >>> b) & 1;
+      v.className = "v" + (b >= 16 ? " int" : "") + (one ? " one" : "");
+      v.textContent = String(one); k.className = "k"; k.textContent = String(b);
+      d.appendChild(v); d.appendChild(k); bits.appendChild(d);
+    }
+  }
+  inp.addEventListener("input", show); show();
+  const rows = [
+    ["FLY_V_TH", "threshold, 7 mV above rest", "Q16.16", H.FLY_V_TH],
+    ["FLY_W_SYN", "one synapse, 0.275 mV", "Q16.16", H.FLY_W_SYN],
+    ["FLY_W_POI", "one taste event, 68.75 mV", "Q16.16", H.FLY_W_POI],
+    ["FLY_A_M", "v decay per step, exp(−0.1/20)", "Q2.30", H.FLY_A_M],
+    ["FLY_A_S", "g decay per step, exp(−0.1/5)", "Q2.30", H.FLY_A_S],
+    ["FLY_C_VG", "how much g moves v per step", "Q2.30", H.FLY_C_VG],
+  ];
+  const tb = $("k-table");
+  rows.forEach((r) => {
+    const tr = document.createElement("tr");
+    r.forEach((c, i) => { const td = document.createElement("td"); if (i === 0) td.className = "mono"; if (i === 3) td.className = "n"; td.textContent = i === 3 ? fmt(c) : c; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+})();
+
+/* Section 6: two cores */
+(function () {
+  const svg = $("cores");
+  el("text", { x: 20, y: 30, "font-weight": 600 }, svg, "core 1");
+  el("text", { x: 20, y: 120, "font-weight": 600 }, svg, "core 0");
+  const steps = 10, x0 = 110, w = 70;
+  for (let s = 0; s < steps; s++) {
+    el("rect", { class: "box dev", x: x0 + s * w, y: 14, width: w - 6, height: 30, rx: 3 }, svg);
+    el("text", { x: x0 + s * w + (w - 6) / 2, y: 34, "text-anchor": "middle", "font-size": 11 }, svg, "p0 t" + s);
+    const lag = [0, 0, 1, 1, 0, 2, 1, 0, 0, 1][s] * 10;
+    el("rect", { class: "box dev", x: x0 + s * w + lag, y: 104, width: w - 6, height: 30, rx: 3 }, svg);
+    el("text", { x: x0 + s * w + lag + (w - 6) / 2, y: 124, "text-anchor": "middle", "font-size": 11 }, svg, "p1 t" + s);
+  }
+  el("text", { x: 20, y: 76, class: "t-muted", "font-size": 11 }, svg, "neurons 0–" + (Math.floor(H.FLY_N_NEURONS * 48 / 100) - 1) + " + taste draws");
+  el("text", { x: 20, y: 166, class: "t-muted", "font-size": 11 }, svg, "neurons " + Math.floor(H.FLY_N_NEURONS * 48 / 100) + "–" + (H.FLY_N_NEURONS - 1));
+  el("rect", { class: "box host", x: x0, y: 180, width: steps * w - 6, height: 26, rx: 3 }, svg);
+  el("text", { x: x0 + (steps * w) / 2, y: 198, "text-anchor": "middle", "font-size": 11 }, svg, "ui task (priority 2) runs on core 0 in the gaps after p1 sleeps");
+  el("line", { x1: x0 + steps * w, x2: x0 + steps * w, y1: 8, y2: 214, stroke: "var(--sugar)", "stroke-width": 2 }, svg);
+  el("text", { x: x0 + steps * w - 4, y: 232, "text-anchor": "end", "font-size": 11, fill: "var(--sugar)" }, svg, "1 ms: read MN9, set buzzer, update the screen data");
+  el("text", { x: x0, y: 262, "font-size": 11, class: "t-muted" }, svg, "Rule: a part may start step t only after the other part has finished step t − 4.");
+  el("text", { x: x0, y: 280, "font-size": 11, class: "t-muted" }, svg, "Each part writes only its own neurons' v and g, so no two cores write the same memory.");
+})();
+
+/* Section 7: OLED preview. Geometry from display.cpp: fly at (0, 8), mouth at sprite (43, 27),
+   tongue 2 px high, round tip radius 2, maximum length 18 px. */
+(function () {
+  const cv = $("oled"), ctx = cv.getContext("2d"), S = D.sprite;
+  const levels = D.levels; let si = 4, bi = 0;
+  const cell = (s, b) => D.cells.find((c) => c[0] === s && c[1] === b);
+  function px(x, y) { ctx.fillRect(x, y, 1, 1); }
+  function text5x7(str, x, y) { /* status line in an 8 px system font; the device uses the Adafruit 5x7 font */
+    ctx.font = "8px monospace"; ctx.textBaseline = "top"; ctx.fillText(str, x, y);
+  }
+  function draw() {
+    const css = getComputedStyle(document.documentElement);
+    ctx.fillStyle = css.getPropertyValue("--oled-bg").trim() || "#000"; ctx.fillRect(0, 0, 128, 64);
+    ctx.fillStyle = css.getPropertyValue("--oled-px").trim() || "#9fe3ff";
+    const stride = Math.ceil(S.w / 8);
+    for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) {
+      if ((S.bytes[y * stride + (x >> 3)] >> (x & 7)) & 1) px(x, 8 + y);   // XBM: LSB first
+    }
+    const c = cell(si, bi), rate = c ? c[3] : 0;
+    const ext = Math.min(1, rate / H.FLY_TONGUE_FULL_SCALE_HZ), len = Math.round(ext * 18);
+    const mx = S.mouth[0], my = 8 + S.mouth[1];
+    if (len > 0) {
+      ctx.fillRect(mx + 1, my - 1, len, 2);
+      if (len > 2) { ctx.beginPath(); ctx.arc(mx + len + 0.5, my + 0.5, 2, 0, 2 * Math.PI); ctx.fill(); }
+    }
+    for (let row = 0; row < 56; row += 1) {           // drawing only: density grows with the rate
+      const isSugar = row < 21, isBitter = row >= 21 && row < 42, isMN9 = row === 55;
+      const p = isSugar ? levels[si] / 400 : isBitter ? levels[bi] / 400 : isMN9 ? rate / 200 : rate / 900;
+      for (let col = 64; col < 128; col++) { let h = (row * 73856093) ^ (col * 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; if ((h >>> 0) / 4294967296 < p) px(col, row); }
+    }
+    text5x7("S:" + levels[si] + " B:" + levels[bi] + " MN9:" + Math.round(rate) + "Hz", 0, 56);
+    $("o-out").textContent = "Sugar " + levels[si] + " Hz, bitter " + levels[bi] + " Hz → golden MN9 mean "
+      + rate.toFixed(1) + " Hz (Brian2 " + (c ? c[2].toFixed(1) : "?") + " Hz). Tongue " + len + " of 18 px.";
+  }
+  function buttons(boxId, get, set) {
+    const box = $(boxId);
+    levels.forEach((hz, i) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = String(hz);
+      b.setAttribute("aria-pressed", String(i === get()));
+      b.addEventListener("click", () => { set(i); box.querySelectorAll("button").forEach((o, j) => o.setAttribute("aria-pressed", String(j === i))); draw(); });
+      box.appendChild(b);
+    });
+  }
+  buttons("o-sugar", () => si, (i) => { si = i; });
+  buttons("o-bitter", () => bi, (i) => { bi = i; });
+  document.querySelectorAll("[data-theme-set]").forEach((b) => b.addEventListener("click", draw));
+  draw();
+})();
+
+/* Section 8: verification layers */
+(function () {
+  const svg = $("verify");
+  el("defs", {}, svg).appendChild(document.querySelector("#ah").cloneNode(true)).setAttribute("id", "ah4");
+  const L = [["C engine on laptop", "= golden, bit for bit", "dev"], ["C engine on ESP32", "= golden, bit for bit", "dev"],
+             ["golden, 573 neurons", "≈ Brian2, within 3.1 SE", "host"], ["573 neurons", "≈ full brain, 127,400", "host"]];
+  L.forEach((l, i) => {
+    const x = 20 + i * 220;
+    if (i > 0) el("path", { class: "wire", d: "M" + (x - 20) + ",100 L" + (x - 4) + ",100", "marker-end": "url(#ah4)" }, svg);
+    el("rect", { class: "box " + l[2], x: x, y: 50, width: 196, height: 100, rx: 6 }, svg);
+    el("text", { x: x + 98, y: 85, "text-anchor": "middle", "font-weight": 600, "font-size": 13 }, svg, l[0]);
+    el("text", { x: x + 98, y: 110, "text-anchor": "middle", "font-size": 12, class: "t-muted" }, svg, l[1]);
+    el("text", { x: x + 98, y: 40, "text-anchor": "middle", "font-size": 12, fill: "var(--sugar)" }, svg, "check " + (i + 1));
+  });
+  el("text", { x: 450, y: 195, "text-anchor": "middle", class: "t-muted", "font-size": 12 }, svg, "exact checks first, statistical checks after");
+  const tr = D.traces;
+  $("v-traces").textContent = "Result: identical on sugar200 (" + tr.sugar200.replace(/\D+/g, "") + " lines), switching ("
+    + tr.switching.replace(/\D+/g, "") + "), long20k (" + tr.long20k.replace(/\D+/g, "") + ").";
+  $("v-beh").textContent = "Result: " + D.n_within_3p1 + " of " + D.cells.length + " at 3.1 SE and " + D.n_within_2se
+    + " of " + D.cells.length + " at 2 SE. The largest difference is " + D.max_se + " SE.";
+  $("v-mem").textContent = "Result: " + D.membership.set2_grid + " outside spikes per simulated second on the grid, "
+    + D.membership.set2_switch + " on the level-switch scripts. An earlier held-out set found " + D.membership.folded + " missing neurons; they were added once.";
+})();
+
+/* Section 9: dose-response chart */
+(function () {
+  const svg = $("dose"), x0 = 70, x1 = 870, y0 = 20, y1 = 280;
+  const X = (hz) => x0 + (hz / 200) * (x1 - x0), Y = (r) => y1 - (r / 100) * (y1 - y0);
+  for (let r = 0; r <= 100; r += 25) { el("line", { x1: x0, x2: x1, y1: Y(r), y2: Y(r), class: "grid" }, svg); el("text", { x: x0 - 8, y: Y(r) + 4, "text-anchor": "end", "font-size": 11, class: "t-muted" }, svg, String(r)); }
+  for (let hz = 0; hz <= 200; hz += 50) el("text", { x: X(hz), y: 300, "text-anchor": "middle", "font-size": 11, class: "t-muted" }, svg, String(hz));
+  el("text", { x: 470, y: 322, "text-anchor": "middle", "font-size": 12 }, svg, "sugar rate (Hz), bitter 0");
+  el("text", { x: 16, y: 150, "font-size": 12, transform: "rotate(-90 16 150)", "text-anchor": "middle" }, svg, "MN9 rate (Hz)");
+  D.levels.forEach((hz) => { el("line", { x1: X(hz), x2: X(hz), y1: y0, y2: y1, stroke: "var(--dev)", "stroke-dasharray": "4 4" }, svg); el("text", { x: X(hz) + 4, y: y0 + 12, "font-size": 11, fill: "var(--dev)" }, svg, hz + " Hz"); });
+  el("path", { d: D.dose.map((p, i) => (i ? "L" : "M") + X(p[0]) + "," + Y(p[1])).join(""), fill: "none", stroke: "var(--sugar)", "stroke-width": 2 }, svg);
+  D.dose.forEach((p) => {
+    el("line", { x1: X(p[0]), x2: X(p[0]), y1: Y(p[1] - p[2]), y2: Y(p[1] + p[2]), stroke: "var(--sugar)", "stroke-width": 2 }, svg);
+    const c = el("circle", { cx: X(p[0]), cy: Y(p[1]), r: 4, fill: "var(--sugar)" }, svg);
+    el("title", {}, c, p[0] + " Hz sugar: MN9 " + p[1] + " ± " + p[2] + " Hz");
+  });
+})();
+
+/* Section 9: grid heat map */
+(function () {
+  const svg = $("grid"), out = $("g-out"), L = D.levels; let mode = "brian";
+  const x0 = 190, y0 = 40, cw = 120, ch = 58;
+  function color(c) {
+    if (mode === "dist") { const d = c[4] === null ? 0 : Math.min(1, c[4] / 3.1); return "rgba(176,47,37," + (0.08 + 0.7 * d).toFixed(2) + ")"; }
+    const r = mode === "brian" ? c[2] : c[3]; return "rgba(168,100,0," + (0.06 + 0.8 * Math.min(1, r / 95)).toFixed(2) + ")";
+  }
+  function label(c) { return mode === "dist" ? (c[4] === null ? "0 = 0" : c[4].toFixed(2)) : (mode === "brian" ? c[2] : c[3]).toFixed(1); }
+  function draw() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    el("text", { x: x0 + 2.5 * cw, y: 22, "text-anchor": "middle", "font-size": 12 }, svg, "bitter rate (Hz) →");
+    el("text", { x: 40, y: y0 + 2.5 * ch, "font-size": 12, "text-anchor": "middle", transform: "rotate(-90 40 " + (y0 + 2.5 * ch) + ")" }, svg, "sugar rate (Hz) ↓");
+    L.forEach((hz, i) => { el("text", { x: x0 + i * cw + cw / 2, y: y0 - 6, "text-anchor": "middle", "font-size": 11, class: "t-muted" }, svg, String(hz)); el("text", { x: x0 - 10, y: y0 + i * ch + ch / 2 + 4, "text-anchor": "end", "font-size": 11, class: "t-muted" }, svg, String(hz)); });
+    D.cells.forEach((c) => {
+      const g = el("g", {}, svg), x = x0 + c[1] * cw, y = y0 + c[0] * ch;
+      el("rect", { x: x + 1, y: y + 1, width: cw - 2, height: ch - 2, fill: color(c), stroke: "var(--line)" }, g);
+      el("text", { x: x + cw / 2, y: y + ch / 2 + 5, "text-anchor": "middle", "font-size": 13 }, g, label(c));
+      pressable(g, () => { out.textContent = "Sugar " + L[c[0]] + " Hz, bitter " + L[c[1]] + " Hz: Brian2 " + c[2].toFixed(2) + " Hz, golden " + c[3].toFixed(2) + " Hz, difference " + (c[4] === null ? "0 (both always 0)" : c[4].toFixed(2) + " SE") + ", active-set Jaccard " + c[5].toFixed(3) + "."; });
+    });
+    el("text", { x: x0 + 2.5 * cw, y: y0 + 5 * ch + 26, "text-anchor": "middle", "font-size": 11, class: "t-muted" }, svg,
+      mode === "dist" ? "difference / combined SE; the gate is 3.1, the largest value is " + D.max_se : "mean MN9 rate in Hz, 30 trials per cell");
+  }
+  $("g-mode").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    mode = b.getAttribute("data-mode");
+    $("g-mode").querySelectorAll("button").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    draw();
+  }));
+  draw();
+})();
+
+/* Section 9: bar charts */
+function bars(svgId, items, maxV, lineV, colorFor) {
+  const svg = $(svgId), x0 = 150, x1 = 370, bh = 24, gap = 12, top = 16;
+  const X = (v) => x0 + (v / maxV) * (x1 - x0);
+  items.forEach((it, i) => {
+    const y = top + i * (bh + gap);
+    el("text", { x: x0 - 8, y: y + 16, "text-anchor": "end", "font-size": 11 }, svg, it[0]);
+    el("rect", { x: x0, y: y, width: X(it[1]) - x0, height: bh, fill: colorFor(it) }, svg);
+    el("text", { x: X(it[1]) + 4, y: y + 16, "font-size": 11 }, svg, fmt(it[1]));
+  });
+  const yEnd = top + items.length * (bh + gap);
+  el("line", { x1: X(lineV), x2: X(lineV), y1: top - 6, y2: yEnd, stroke: "var(--bad)", "stroke-dasharray": "5 4" }, svg);
+  el("text", { x: X(lineV), y: yEnd + 14, "text-anchor": "middle", "font-size": 10, fill: "var(--bad)" }, svg, "real time");
+}
+bars("bench", [["no taste", D.bench.silent], ["max sugar", D.bench.sugar_max], ["max bitter", D.bench.bitter_max], ["both max", D.bench.both_max]],
+  27000, 10000, () => "var(--dev)");
+(function () {
+  const short = ["1 core", "faster integrate", "2 cores", "+ slack ring", "+ -O2", "final, 573"];
+  const items = D.history534.map((h, i) => [short[i], h[1]]).concat([[short[5], D.split["48%"]]]);
+  bars("hist", items, 16000, 10000, (it) => (it[0] === "final, 573" ? "var(--dev)" : "var(--host)"));
+})();
+
+/* Section 10: limits */
+(function () {
+  const rows = [
+    ["Brian2 version", "The baseline uses Brian2 " + D.brian.version + ". The paper used " + D.brian.paper + "."],
+    ["Seeds", "A Brian2 seed repeats a trial only in a fresh process. Thus each condition runs in its own process."],
+    ["Circuit not fully closed", D.membership.set2_grid + " spikes per simulated second come from neurons outside the 573 (held-out seeds)."],
+    ["Extraction size", "The extraction used 5 full-brain trials per grid cell, not 30, to fit an 8 GB laptop."],
+    ["Data license", "CC BY 4.0 for the v630 data is inferred from the v783 release."],
+    ["Model, not physiology", "This is Shiu's leaky integrate-and-fire model. Synapse signs are predictions. A real fly decides with more than one neuron."],
+    ["Not measured", "Power use, and the OLED frame rate under full load."],
+    ["One board", "All device numbers come from one ESP32-WROOM-32 at 240 MHz."],
+  ];
+  const tb = $("limits");
+  rows.forEach((r) => { const tr = document.createElement("tr"); r.forEach((c) => { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); }); tb.appendChild(tr); });
+})();
+</script>
+</body>
+</html>
