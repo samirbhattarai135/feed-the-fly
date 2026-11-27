@@ -66,5 +66,64 @@
       "zero_skip_rounding": "refuted: under sugar 200 Hz an average 494 of 534 neurons are nonzero, none are stuck rounding residue (g==0 and |v|<=120: 0.0). A round-toward-zero SPEC change would skip essentially nothing."
     },
     "microbench": "mull/mulsh/muluh 1.4 cycles independent, 2.3 dependent; add 1.35. Integrate loop alone 38 cycles/neuron in isolation (about 33 instructions); manual 2-neuron interleave was slower (43.5)."
+  },
+  "device_dual_core": {
+    "board": "ESP32-WROOM-32, 240 MHz, OLED + buttons + buzzer attached, UI task running; arduino-cli esp32 core with xtensa-esp-elf gcc 14.2; sketch built -Os, fly_engine.c forced to -O2 by pragma",
+    "circuit": "final 573 neurons, 29263 connections (golden 6cdb399, main 0cf3d77)",
+    "design": "neuron range split 48/52 between the brain core (part 0, with the input draws) and a helper task on core 0 (part 1); per-part spike rings, one wait per step that only blocks when a core is 4 steps ahead; connection tables copied to heap RAM",
+    "bench_steps_per_s": {
+      "silent": 25483,
+      "sugar_max": 14117,
+      "bitter_max": 18188,
+      "both_max": 14849
+    },
+    "bench_realtime_duty_pct": {
+      "silent": 39,
+      "sugar_max": 70,
+      "bitter_max": 54,
+      "both_max": 67
+    },
+    "bench_core_work_pct_sugar_max": {
+      "helper_core0": 97,
+      "brain_core1": 95
+    },
+    "live_60s_with_oled": {
+      "sugar_max": {
+        "duty_permille": "718-741",
+        "dropped_ms": 0
+      },
+      "bitter_max": {
+        "duty_permille": "586-589",
+        "dropped_ms": 0
+      },
+      "both_max": {
+        "duty_permille": "681-711",
+        "dropped_ms": 0
+      }
+    },
+    "device_trace_vs_pipeline_trace": {
+      "sugar200": "identical, 3933 lines",
+      "switching": "identical, 2843 lines",
+      "long20k": "identical, 13391 lines"
+    },
+    "history_sugar_max_steps_per_s_on_534_neurons": {
+      "single core, first device bench": 4751,
+      "after carry-free integrate": 6535,
+      "two cores, contiguous split, per-step barrier": 9900,
+      "two cores with slack ring": 10100,
+      "with -O2 and inlining forced": 11897
+    },
+    "split_sweep_sugar_max_573": {
+      "56%": 12397,
+      "53%": 13343,
+      "51%": 13649,
+      "48%": 14117,
+      "45%": 13369
+    },
+    "findings": [
+      "Arduino builds -Os, which left a call8 to the integrate helper in the hot loop; always_inline plus a GCC optimize pragma gave about 20%",
+      "The two cores do not contend on the SRAM; a concurrent microbenchmark ran at 7.05k cycles on both",
+      "Waking the helper per 1 ms batch costs 30-70 us; waiting for the slower core each step cost 15-25%, which the slack ring removes"
+    ]
   }
 }
