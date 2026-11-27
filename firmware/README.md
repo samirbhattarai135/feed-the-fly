@@ -41,7 +41,7 @@ Right 64 x 56: a spike raster, one row per `fly_raster_row[]` entry (sugar GRNs 
 bottom), one column per frame, newest on the right. Bottom 8 px: `S:100 B:0 MN9:42Hz`. Tap a pad to
 step that taste through `fly_level_hz[]`; BOOT sets both to 0.
 
-## Serial: trace and benchmark (921600 baud)
+## Serial: trace and benchmark (115200 baud)
 
 ```
 PING                           -> FTF 1 <connectome version> <sha256> N=<neurons>
@@ -62,3 +62,12 @@ diff device_<name>.txt <golden trace>
 ```
 c++ -std=c++17 -Wall -Wextra -o /tmp/host_check firmware/tests/host_check.cpp && /tmp/host_check
 ```
+
+## Flashing
+
+```
+arduino-cli compile --fqbn esp32:esp32:esp32 --library engine firmware/feed_the_fly
+arduino-cli upload  --fqbn esp32:esp32:esp32:UploadSpeed=115200 -p /dev/cu.usbserial-XXXX firmware/feed_the_fly
+```
+
+The default upload speed (921600) failed on the test board's USB-serial adapter. 115200 works.
