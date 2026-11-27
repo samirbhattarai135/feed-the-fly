@@ -19,13 +19,13 @@ SCRIPTS = sorted((ROOT / "tests" / "scripts").glob("*.json"))
 CFLAGS = ["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2"]
 
 
-def build(connectome_dir: Path, out_dir: Path, sanitize: bool = False) -> Path:
+def build(connectome_dir: Path, out_dir: Path, sanitize: bool = False, defines: tuple[str, ...] = ()) -> Path:
     for name in ("fly_engine.c", "fly_engine.h", "fly_math.h"):
         shutil.copy(SRC / name, out_dir / name)
     for name in ("fly_connectome.c", "fly_connectome.h"):
         shutil.copy(connectome_dir / name, out_dir / name)
     exe = out_dir / "trace_runner"
-    flags = CFLAGS + (["-fsanitize=address,undefined"] if sanitize else [])
+    flags = CFLAGS + [f"-D{d}" for d in defines] + (["-fsanitize=address,undefined"] if sanitize else [])
     subprocess.run(flags + [f"-I{out_dir}", str(HOST / "trace_runner.c"), str(out_dir / "fly_engine.c"),
                             str(out_dir / "fly_connectome.c"), "-o", str(exe)], check=True)
     return exe
@@ -91,6 +91,35 @@ FIXTURE = ROOT / "tests" / "fixtures" / "tiny"
 class TinyFixtureTrace(_TraceBase, unittest.TestCase):
     connectome_dir = FIXTURE
     fixture = FIXTURE
+
+
+@unittest.skipUnless((SRC / "fly_connectome.c").exists(), "generated connectome not present")
+class ExactDeliveryTrace(_TraceBase, unittest.TestCase):
+    """The slow int64 delivery path must give the same traces as the fast one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.exe = build(cls.connectome_dir, Path(cls._tmp.name), defines=("FLY_FORCE_EXACT_DELIVERY",))
+
+
+class DeliveryStress(unittest.TestCase):
+    """Extreme g values force the overflow undo in deliver(); it must match the always-exact path."""
+
+    def run_stress(self, defines):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in ("fly_engine.c", "fly_engine.h", "fly_math.h", "fly_connectome.c", "fly_connectome.h"):
+                shutil.copy(SRC / name, out / name)
+            exe = out / "stress"
+            subprocess.run(CFLAGS + [f"-D{d}" for d in defines] + [f"-I{out}", str(HOST / "delivery_stress.c"),
+                           str(out / "fly_engine.c"), str(out / "fly_connectome.c"), "-o", str(exe)], check=True)
+            return subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
+
+    def test_fast_equals_exact(self):
+        fast, exact = self.run_stress(()), self.run_stress(("FLY_FORCE_EXACT_DELIVERY",))
+        self.assertEqual(fast, exact)
+        self.assertGreater(len({line.split()[2] for line in fast}), 100)  # the state really evolved
 
 
 class UnitTests(unittest.TestCase):

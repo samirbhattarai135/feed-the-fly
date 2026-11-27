@@ -18,6 +18,12 @@ class BaselineTest(unittest.TestCase):
         self.assertTrue(all(r["identical"] for r in report), report)
         self.assertGreater(sum(r["n_spikes_rebuild"] for r in report), 0)
 
+    def test_w_in_reset_is_a_noop(self):
+        report = baseline.check_w_reset_tiny()
+        self.assertGreater(report["n_spikes_in_50ms"], 0)
+        self.assertTrue(report["syn_w_identical_before_after"])
+        self.assertFalse(report["w_is_neurongroup_variable"])
+
     def test_taste_levels_rule(self):
         # mean MN9 = Hz / 2, so it reaches 25/50/75% of its 100 Hz maximum at 50/100/150 Hz
         dose = {hz: {"mn9_hz_mean": hz / 2} for hz in baseline.DOSE_RATES}
