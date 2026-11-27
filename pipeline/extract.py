@@ -17,6 +17,7 @@ class Subcircuit:
     net: Network
     raster_rows: tuple[int, ...]
     levels_hz: tuple[int, ...]
+    tongue_full_scale_hz: int = 100  # golden mean MN9 rate at top sugar level, bitter 0; see measure_tongue_full_scale
 
     @property
     def mn9_index(self) -> int:
@@ -83,3 +84,57 @@ def grid_rates(net: Network, levels_hz, trials: int, steps: int = 10000) -> np.n
                     counts[sim.step()] += 1
             out.append(counts / trials / (steps * 1e-4))
     return np.array(out)
+
+
+def measure_tongue_full_scale(sub: Subcircuit, trials: int = 30, steps: int = 10000, seed_base: int = 30000) -> dict:
+    """Mean MN9 rate (Hz) of the golden model at the top sugar level with bitter 0, over seeded trials."""
+    from pipeline.golden import Golden
+    rates = []
+    for t in range(trials):
+        sim = Golden(sub.net, seed_base + t)
+        sim.set_input_hz(sub.levels_hz[-1], 0)
+        spikes = sum(int(sub.mn9_index in sim.step()) for _ in range(steps))
+        rates.append(spikes / (steps * 1e-4))
+    return {"mean_hz": float(np.mean(rates)), "trials": trials, "seed_base": seed_base,
+            "sugar_hz": sub.levels_hz[-1], "bitter_hz": 0, "rounded_hz": int(round(float(np.mean(rates))))}
+
+
+def main() -> None:
+    """Build the pinned subcircuit from membership build runs.
+
+    python -m pipeline.extract --levels 0 50 100 150 200 --runs results/runs/build_grid.json ...
+    """
+    import argparse
+    import json
+
+    from pipeline import codegen
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", nargs="+", required=True)
+    parser.add_argument("--folded-runs", nargs="*", default=[], help="held-out runs absorbed into the build set")
+    parser.add_argument("--levels", type=int, nargs="+", required=True)
+    parser.add_argument("--rank-trials", type=int, default=3, help="golden trials per cell for raster ranking")
+    args = parser.parse_args()
+    fired = set(GRN_IDS)
+    for path in args.runs:
+        with open(path) as stream:
+            fired |= set(json.load(stream)["fired_flywire_ids"])
+    folded = set()
+    for path in args.folded_runs:
+        with open(path) as stream:
+            folded |= set(json.load(stream)["fired_flywire_ids"])
+    absorbed = sorted(folded - fired)
+    fired |= folded
+    ids, net = subnetwork(fired)
+    rows = rank_raster_rows(ids, grid_rates(net, args.levels, args.rank_trials))
+    sub = Subcircuit(ids, net, rows, tuple(args.levels))
+    tongue = measure_tongue_full_scale(sub)
+    sub = Subcircuit(ids, net, rows, tuple(args.levels), tongue["rounded_hz"])
+    codegen.save_subcircuit(sub, codegen.SUBCIRCUIT_JSON, {"tongue_full_scale_source": tongue, "build_runs": args.runs,
+                                                   "folded_heldout_runs": args.folded_runs,
+                                                   "folded_neurons_not_in_build_union": absorbed})
+    print(f"subcircuit: {net.n} neurons, {len(net.col)} connections")
+
+
+if __name__ == "__main__":
+    main()
