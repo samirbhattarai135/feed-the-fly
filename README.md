@@ -31,7 +31,8 @@ FlyWire v630 -> Brian2 baseline -> fixed-point golden model -> 573-neuron extrac
 4. **C engine.** `engine/` is plain C11, no allocation, no globals. A generated header holds the
    connectome as CSR tables. The same file builds on the host for tests and on the ESP32.
 5. **Two cores.** The neuron range is split between both cores, each with its own spike ring. A catch-up
-   loop keeps 1 ms of fly time per 1 ms of wall time. A UI task draws the screen at 25 fps.
+   loop keeps 1 ms of fly time per 1 ms of wall time. A lower-priority UI task redraws the screen every
+   40 ms; its achieved frame rate under full brain load has not been measured.
 
 ## Results
 
@@ -157,8 +158,8 @@ The layers are defined in `docs/SPEC.md` section 7a.
 
 1. **Host bit-exactness.** The C engine and the Python golden model print the same spike list on every
    step and the same CRC-32 of the full neuron state, for every script in `tests/scripts/`.
-2. **Device bit-exactness.** The same traces captured from the ESP32 over serial
-   (`tools/capture_trace.py`) match the golden traces line for line.
+2. **Device bit-exactness.** Traces captured from the ESP32 over serial (`tools/capture_trace.py`)
+   match the golden traces line for line on the `sugar200`, `switching` and `long20k` scripts.
 3. **Behaviour.** Golden against Brian2 on the 5x5 sugar x bitter grid: mean MN9 rate within 3.1
    standard errors in every cell, and within 2 in every cell as well. The gate is 3.1 because it was
    chosen as a Bonferroni correction over 25 cells.
