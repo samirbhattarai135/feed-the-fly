@@ -142,7 +142,9 @@ This spaces the levels by response, so every tap visibly changes the tongue. The
 
 Subcircuit rule (`pipeline/extract.py`): the union of neurons that spike at least once in golden
 runs of the **full** brain over a listed set of build seeds. The runs cover the 5x5 level grid
-plus level-switching scripts. The 42 input neurons are always included.
+plus level-switching scripts. The 42 input neurons are always included. As built, held-out set 1
+(seeds 9000+) was folded into the build set once; the published membership figure comes from
+held-out set 2 (seeds 9500+), which was never folded in (`results/subcircuit.json`).
 
 Neuron index order: sugar GRNs 0-20 (in `SUGAR_GRN_IDS` order), bitter GRNs 21-41 (in
 `BITTER_GRN_IDS` order), then every other neuron in the subcircuit in ascending FlyWire ID order.
@@ -160,6 +162,7 @@ Neuron index order: sugar GRNs 0-20 (in `SUGAR_GRN_IDS` order), bitter GRNs 21-4
 #define FLY_A_M / FLY_A_S / FLY_C_VG / FLY_V_TH / FLY_W_SYN / FLY_W_POI   <int32 literals>
 #define FLY_RASTER_ROWS          56
 #define FLY_N_LEVELS             5
+#define FLY_TONGUE_FULL_SCALE_HZ <golden mean MN9 rate at sugar 200 / bitter 0, rounded; UI only>
 
 extern const uint32_t fly_row_ptr[FLY_N_NEURONS + 1];   /* CSR by presynaptic neuron */
 extern const uint16_t fly_col[FLY_N_CONNECTIONS];       /* postsynaptic index, ascending per row */

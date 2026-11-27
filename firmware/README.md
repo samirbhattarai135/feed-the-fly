@@ -13,11 +13,15 @@ Wiring is in `WIRING.md`.
 
 ## How it runs
 
-| Task | Core | Job |
-|---|---|---|
-| `brain` (`brain_task.cpp`) | 1 | Catch-up loop against `esp_timer_get_time()`: 10 engine steps per elapsed millisecond, so fly time equals wall time. Never sleeps inside a batch; sleeps one tick only when nothing is due. If it falls more than 50 ms behind it drops the backlog and counts the lost milliseconds (`dropped_ms`). |
-| `ui` (`ui_task.cpp`) | 0 | Every 40 ms: poll buttons, hand taste levels to the brain, draw the OLED. |
-| `loop` (`.ino`) | 1 | Serial commands (trace, benchmark). Idle otherwise. |
+| Task | Core | Priority | Job |
+|---|---|---|---|
+| `brain` (`brain_task.cpp`) | 1 | 3 | Catch-up loop against `esp_timer_get_time()`: 10 engine steps per elapsed millisecond, so fly time equals wall time. Runs part 0 of every step (the lower 48% of neurons, including all input neurons and their random draws). Never sleeps inside a batch; sleeps one tick only when nothing is due. If it falls more than 50 ms behind it drops the backlog and counts the lost milliseconds (`dropped_ms`). |
+| `brain2` (`brain_task.cpp`) | 0 | 4 | Runs part 1 of every step. Sleeps until the brain task notifies it at the start of each 1 ms batch. A part may run up to `FLY_SKEW_STEPS - 1` steps ahead of the other; that is the only wait. |
+| `ui` (`ui_task.cpp`) | 0 | 2 | Every 40 ms: poll buttons, hand taste levels to the brain, draw the OLED. It gets core 0 whenever `brain2` sleeps. |
+| `loop` (`.ino`) | 1 | 1 | Serial commands (trace, benchmark). Idle otherwise. |
+
+The MN9 count, raster bits and buzzer are read after both parts finish a batch. Taste levels are applied
+between batches, never while a part is stepping (`fly_engine.h` documents the rules).
 
 The tasks share one struct, `Snapshot` (`snapshot.h`), behind one spinlock. The brain writes the
 smoothed MN9 rate, raster bits and step counter, and reads back the taste levels the UI wants. The
@@ -47,8 +51,14 @@ step that taste through `fly_level_hz[]`; BOOT sets both to 0.
 PING                           -> FTF 1 <connectome version> <sha256> N=<neurons>
 RUN <seed> <steps> <n_events>  then n lines  E <t> <sugar_hz> <bitter_hz>
                                -> S and H lines of SPEC section 7, then DONE
-BENCH                          -> steps/s (silent, sugar max) and the brain's live duty, then DONE
+BENCH                          -> steps/s and real-time duty for silent, sugar max, bitter max and both,
+                                  with per-core work and wait %, plus the live brain duty, then DONE
+LIVE <sugar_lvl> <bitter_lvl> <seconds>
+                               -> forces the taste levels on the running brain and prints
+                                  LIVE t=<s> duty_permille=<n> dropped_ms=<n> every 5 s, then DONE
 ```
+
+RUN and BENCH use the same two-core stepping as the live brain (`brain_run_steps`).
 
 The brain task parks while a command uses the engine and restarts it afterwards. Host side:
 
