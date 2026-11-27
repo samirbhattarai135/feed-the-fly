@@ -9,8 +9,8 @@
 // Pins (see WIRING.md).
 constexpr int kPinSda = 21;
 constexpr int kPinScl = 22;
-constexpr int kPinSugarTouch = 32;   // T9
-constexpr int kPinBitterTouch = 33;  // T8
+constexpr int kPinSugarButton = 32;   // to GND, INPUT_PULLUP
+constexpr int kPinBitterButton = 33;  // to GND, INPUT_PULLUP
 constexpr int kPinBuzzer = 25;
 constexpr int kPinBootButton = 0;
 
@@ -45,12 +45,8 @@ constexpr uint32_t kUiStackBytes = 4096;
 #endif
 constexpr float kTongueFullScaleHz = FLY_TONGUE_FULL_SCALE_HZ;
 
-// Touch calibration: untouched samples at boot give baseline and noise; a touch is a drop of
-// more than max(kTouchNoiseFactor x noise, baseline / kTouchFractionDivisor).
-constexpr int kTouchWarmupReads = 8;
-constexpr int kTouchCalibrationSamples = 64;
-constexpr uint32_t kTouchNoiseFactor = 4;
-constexpr uint32_t kTouchFractionDivisor = 10;
+// A press counts once the pin has stayed LOW this long.
+constexpr uint32_t kDebounceMs = 20;
 
 // Serial (trace and benchmark commands).
 constexpr uint32_t kSerialBaud = 115200;

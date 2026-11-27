@@ -16,7 +16,7 @@ Wiring is in `WIRING.md`.
 | Task | Core | Job |
 |---|---|---|
 | `brain` (`brain_task.cpp`) | 1 | Catch-up loop against `esp_timer_get_time()`: 10 engine steps per elapsed millisecond, so fly time equals wall time. Never sleeps inside a batch; sleeps one tick only when nothing is due. If it falls more than 50 ms behind it drops the backlog and counts the lost milliseconds (`dropped_ms`). |
-| `ui` (`ui_task.cpp`) | 0 | Every 40 ms: poll touch, hand taste levels to the brain, draw the OLED. |
+| `ui` (`ui_task.cpp`) | 0 | Every 40 ms: poll buttons, hand taste levels to the brain, draw the OLED. |
 | `loop` (`.ino`) | 1 | Serial commands (trace, benchmark). Idle otherwise. |
 
 The tasks share one struct, `Snapshot` (`snapshot.h`), behind one spinlock. The brain writes the
@@ -26,8 +26,8 @@ UI takes a copy and clears the raster bits it has drawn, so no spike falls betwe
 | File | Job |
 |---|---|
 | `config.h` | pins and every tuning constant |
-| `rate_filter.h`, `tap.h` | Arduino-free logic: exponential rate filter (tau 100 ms), tap detector, level cycling |
-| `touch.*` | boot calibration, polling, BOOT button |
+| `rate_filter.h`, `press.h` | Arduino-free logic: exponential rate filter (tau 100 ms), press debounce, level cycling |
+| `buttons.*` | pushbutton and BOOT polling |
 | `buzzer.*` | one click per MN9 spike, set high for a 1 ms batch and low at the next |
 | `display.*`, `raster.*`, `fly_sprite.h` | OLED rendering |
 | `snapshot.*` | shared struct |
@@ -38,7 +38,7 @@ UI takes a copy and clears the raster bits it has drawn, so no spike falls betwe
 
 Left 64 x 56: the fly, with a tongue whose length is proportional to the smoothed MN9 rate.
 Right 64 x 56: a spike raster, one row per `fly_raster_row[]` entry (sugar GRNs on top, MN9 at the
-bottom), one column per frame, newest on the right. Bottom 8 px: `S:100 B:0 MN9:42Hz`. Tap a pad to
+bottom), one column per frame, newest on the right. Bottom 8 px: `S:100 B:0 MN9:42Hz`. Press a button to
 step that taste through `fly_level_hz[]`; BOOT sets both to 0.
 
 ## Serial: trace and benchmark (115200 baud)

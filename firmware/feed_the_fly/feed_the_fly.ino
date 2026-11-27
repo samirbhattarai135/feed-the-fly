@@ -5,7 +5,7 @@
 #include "config.h"
 #include "display.h"
 #include "snapshot.h"
-#include "touch.h"
+#include "buttons.h"
 #include "trace_mode.h"
 #include "ui_task.h"
 
@@ -20,7 +20,7 @@ void setup() {
 
     snapshot_init();
     buzzer_begin();
-    touch_begin();
+    buttons_begin();
     if (!display_begin()) Serial.println("ERR OLED not found at 0x3C; running headless");
 
     brain_start();
