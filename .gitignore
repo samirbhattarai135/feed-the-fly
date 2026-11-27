@@ -6,3 +6,6 @@ build/
 *.o
 .DS_Store
 results/runs/
+
+# raw phone footage (large); the trimmed demo lives in docs/
+/demo/

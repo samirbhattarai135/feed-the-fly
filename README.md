@@ -12,8 +12,11 @@ rig. Press bitter and the tongue goes back in.
 
 <!-- headline:end -->
 
-<!-- Demo: record docs/demo.gif (OLED, buttons, buzzer) and replace this line with ![demo](docs/demo.gif) -->
-*Demo GIF: not recorded yet (`docs/demo.gif`).*
+<p align="center"><img src="docs/demo.gif" width="320" alt="Pressing the red sugar button steps sugar from 0 to 200 Hz and the fly's tongue grows; pressing the blue bitter button then steps bitter up to 200 Hz and MN9 falls to single digits"></p>
+
+Red button: sugar. Blue button: bitter. The GIF runs at 1.5x speed with no sound; the
+[30 s video with sound](docs/demo.mp4) has the buzzer clicking on every MN9 spike. The yellow top
+band is part of this two-colour SSD1306 module, not a drawing.
 
 ## How it works
 
