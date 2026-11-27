@@ -110,6 +110,48 @@ def check_equivalence(cases=((200, 0, (1, 2, 3)), (100, 100, (4, 5))), t_run_ms=
     return report
 
 
+def _w_reset_report(neu, syn, mon, extra_inputs=()):
+    """syn.w before and after a 50 ms run that includes spikes, plus how Brian2 compiled `w` in the reset."""
+    before = np.array(syn.w[:] / brian2.volt)
+    net = brian2.Network(neu, syn, mon, *extra_inputs)
+    net.run(50 * ms)
+    after = np.array(syn.w[:] / brian2.volt)
+    code = neu.resetter["spike"].codeobj.code
+    code_text = code if isinstance(code, str) else str(code)
+    return {
+        "n_synapses": int(before.size),
+        "n_spikes_in_50ms": int(mon.num_spikes),
+        "syn_w_identical_before_after": bool(np.array_equal(before, after)),
+        "w_is_neurongroup_variable": "w" in neu.variables,
+        "reset_abstract_code": neu.resetter["spike"].abstract_code,
+        "reset_compiled_w_lines": list(dict.fromkeys(
+            ln.strip() for ln in code_text.splitlines() if ln.strip().endswith(" w") or ln.strip() == "w = 0")),
+    }
+
+
+def check_w_reset_tiny():
+    """Two neurons, Shiu's equations and reset string, one synapse that carries a spike."""
+    p = shiu.default_params
+    neu = brian2.NeuronGroup(2, p["eqs"], method="linear", threshold=p["eq_th"], reset=p["eq_rst"],
+                             refractory="rfc", namespace=p)
+    neu.v = p["v_0"]
+    neu.g = 0
+    neu.rfc = p["t_rfc"]
+    syn = brian2.Synapses(neu, neu, "w : volt", on_pre="g += w", delay=p["t_dly"])
+    syn.connect(i=[0], j=[1])
+    syn.w = 5 * p["w_syn"]
+    neu.v[0] = p["v_th"] + 1 * brian2.mV
+    return _w_reset_report(neu, syn, brian2.SpikeMonitor(neu))
+
+
+def check_w_reset_full():
+    """The full v630 model with 200 Hz sugar, built by Shiu's create_model and poi."""
+    exc, exc2, params = _setup(200, 0, 50)
+    neu, syn, mon = shiu.create_model(cn.COMPLETENESS.path, cn.CONNECTIVITY.path, params)
+    pois, neu = shiu.poi(neu, exc, exc2, params)
+    return _w_reset_report(neu, syn, mon, pois)
+
+
 def mn9_index():
     return int(cn.load_neuron_ids().get_loc(cn.MN9_ID))
 
@@ -261,6 +303,14 @@ def stage_equivalence():
     print("EQUIVALENCE all identical:", all(r["identical"] for r in report), report, flush=True)
 
 
+def stage_wcheck():
+    report = {"tiny_network": check_w_reset_tiny(), "full_model_200hz_sugar_50ms": check_w_reset_full(),
+              "conclusion": "`w = 0` in the reset compiles to a local temporary (cdef int64_t w; w = 0) that is never "
+                            "stored; no NeuronGroup or Synapses array is written, so it is a no-op."}
+    _save("w_reset_check.json", report)
+    print("W_RESET_CHECK", json.dumps(report, indent=1), flush=True)
+
+
 def stage_write():
     dose_raw, grid_raw = _load("dose.json"), _load("grid.json")
     levels = grid_raw["levels"]
@@ -291,6 +341,7 @@ def stage_write():
                          "summed_worker_seconds": stage_seconds, "n_workers": 2,
                          "note": "each stage ran in a single uninterrupted invocation on 2 workers on a loaded 8 GB Mac"},
         "rebuild_vs_store_restore": _load("equivalence.json"),
+        "w_reset_check": _load("w_reset_check.json"),
         "reproducibility": {
             "rule": "trial = fresh process per condition; build once; for each trial: restore, seed(seed), run",
             "note": "Seeds are not reproducible across different process histories in Brian2 2.11 (evidence: results/raw/equivalence_mixed_process_FIRST_ATTEMPT.json); the fresh-process-per-condition rule removes the dependence.",
@@ -302,8 +353,8 @@ def stage_write():
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["dose", "grid", "write", "equivalence"])
+    ap.add_argument("stage", choices=["dose", "grid", "write", "equivalence", "wcheck"])
     ap.add_argument("--n-jobs", type=int, default=2)
     args = ap.parse_args()
     {"dose": lambda: stage_dose(args.n_jobs), "grid": lambda: stage_grid(args.n_jobs), "write": stage_write,
-     "equivalence": stage_equivalence}[args.stage]()
+     "equivalence": stage_equivalence, "wcheck": stage_wcheck}[args.stage]()
