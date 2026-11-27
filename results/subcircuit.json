@@ -1,0 +1,190 @@
+{
+ "neurons": 573,
+ "connections": 29263,
+ "levels_hz": [
+  0,
+  50,
+  70,
+  110,
+  200
+ ],
+ "sha256": "0d77639d3c0fa07c2eea1bbbff331117ca2a301275e6323c36e7c18d7d998264",
+ "tongue_full_scale_hz": 93,
+ "tongue_full_scale_source": {
+  "mean_hz": 93.2,
+  "trials": 30,
+  "seed_base": 30000,
+  "sugar_hz": 200,
+  "bitter_hz": 0,
+  "rounded_hz": 93
+ },
+ "rule": "union of neurons that spike in golden runs of the FULL brain over build seeds, plus the 42 input neurons; held-out set 1 folded in once",
+ "build_runs": {
+  "grid": {
+   "mode": "grid",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 5,
+   "scripts": 40,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 381.0,
+   "network_build_s": 13.7,
+   "parent_peak_rss_mb": 2010,
+   "worker_peak_rss_mb": 596,
+   "n_fired": 566,
+   "seeds": "1000..1004 per cell"
+  },
+  "switching": {
+   "mode": "switching",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 30,
+   "scripts": 20,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 102.5,
+   "network_build_s": 12.3,
+   "parent_peak_rss_mb": 1292,
+   "worker_peak_rss_mb": 591,
+   "n_fired": 498,
+   "seeds": "5000..5019"
+  }
+ },
+ "heldout_set_1_folded_into_build": {
+  "grid": {
+   "mode": "grid",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 2,
+   "scripts": 40,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 149.7,
+   "network_build_s": 12.4,
+   "parent_peak_rss_mb": 1533,
+   "worker_peak_rss_mb": 592,
+   "n_fired": 539,
+   "simulated_seconds": 50.0,
+   "outside_spikes": 6,
+   "outside_spikes_per_sim_second": 0.12,
+   "outside_neurons": {
+    "720575940617497437": 1,
+    "720575940626163658": 1,
+    "720575940626456081": 1,
+    "720575940626784868": 1,
+    "720575940630461404": 1,
+    "720575940634782359": 1
+   },
+   "seeds": "9000,9001 per cell"
+  },
+  "switching": {
+   "mode": "switching",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 30,
+   "scripts": 10,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 45.3,
+   "network_build_s": 12.5,
+   "parent_peak_rss_mb": 1394,
+   "worker_peak_rss_mb": 591,
+   "n_fired": 489,
+   "simulated_seconds": 10.0,
+   "outside_spikes": 1,
+   "outside_spikes_per_sim_second": 0.1,
+   "outside_neurons": {
+    "720575940622195625": 1
+   },
+   "seeds": "9000..9009"
+  },
+  "folded_neurons_not_in_build_union": [
+   720575940617497437,
+   720575940622195625,
+   720575940626163658,
+   720575940626456081,
+   720575940626784868,
+   720575940630461404,
+   720575940634782359
+  ],
+  "note": "circuit of 566 neurons had 0.12 outside spikes per s (grid) and 0.10 (switching) on this set; these 7 neurons were then absorbed"
+ },
+ "heldout_set_2_published": {
+  "grid": {
+   "mode": "grid",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 2,
+   "scripts": 40,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 282.6,
+   "network_build_s": 12.3,
+   "parent_peak_rss_mb": 1535,
+   "worker_peak_rss_mb": 593,
+   "n_fired": 540,
+   "simulated_seconds": 50.0,
+   "outside_spikes": 1,
+   "outside_spikes_per_sim_second": 0.02,
+   "outside_neurons": {
+    "720575940617299515": 1
+   },
+   "seeds": "9500,9501 per cell"
+  },
+  "switching": {
+   "mode": "switching",
+   "levels": [
+    0,
+    50,
+    70,
+    110,
+    200
+   ],
+   "trials": 30,
+   "scripts": 10,
+   "steps": 10000,
+   "workers": 2,
+   "wall_s": 48.8,
+   "network_build_s": 13.1,
+   "parent_peak_rss_mb": 1260,
+   "worker_peak_rss_mb": 588,
+   "n_fired": 479,
+   "simulated_seconds": 10.0,
+   "outside_spikes": 0,
+   "outside_spikes_per_sim_second": 0.0,
+   "outside_neurons": {},
+   "seeds": "9500..9509"
+  },
+  "outside_spikes_per_simulated_second_grid": 0.02,
+  "outside_spikes_per_simulated_second_switching": 0.0,
+  "note": "not absorbed; the single outside spike came from neuron 720575940617299515"
+ },
+ "subcircuit_equality_test": "tests/test_membership.py (FLY_HEAVY=1), seeds 9501 and 9502 on sugar_bitter and switching, 3000 steps: identical spikes and no outside spike",
+ "choice_note": "5 build seeds per grid cell (not 30) plus 20 switching scripts, to fit an 8 GB machine shared with the Brian2 baseline; 2 workers"
+}

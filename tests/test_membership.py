@@ -16,7 +16,7 @@ from pipeline.extract import full_brain
 from pipeline.golden import run_script
 
 SCRIPTS = Path(__file__).parent / "scripts"
-HELD_OUT_SEEDS = (9001, 9002)  # build seeds are 1000+ (grid) and 5000+ (switching)
+HELD_OUT_SEEDS = (9501, 9502)  # set 2; build seeds 1000+/5000+ and folded set 1 (9000+) are not reused
 
 
 @unittest.skipUnless(os.environ.get("FLY_HEAVY"), "set FLY_HEAVY=1 to run full-brain tests")
@@ -42,7 +42,7 @@ class Membership(unittest.TestCase):
             if n_out and first_outside is None:
                 first_outside = t
             if first_outside is None or t < first_outside:
-                self.assertEqual(list(self.to_brain[sub_spikes]), list(full_spikes), f"{name} seed {seed} t={t}")
+                self.assertEqual(sorted(self.to_brain[sub_spikes]), sorted(full_spikes), f"{name} seed {seed} t={t}")
         print(f"{name} seed {seed}: {outside / (steps * 1e-4):.2f} outside spikes per simulated second, "
               f"first outside spike {first_outside}")
 
